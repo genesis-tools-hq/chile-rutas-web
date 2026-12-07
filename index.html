@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F2A21" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A110F" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Chile Rutas: atractivos, pesca, camping, bencineras y servicios en un mapa. Los Ríos gratis.">
+<title>Chile Rutas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icono-180.png" sizes="180x180">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="application-name" content="Chile Rutas">
+<meta name="apple-mobile-web-app-title" content="Chile Rutas">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="explorar.css">
+<link rel="preload" href="fuentes/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="premium.css">
+<script defer src="vendor/leaflet.js"></script>
+<script defer src="vendor/leaflet.markercluster.js"></script>
+<script defer src="iconos.js"></script>
+<script defer src="app.js"></script>
+<!-- Partes 2 a 4: cada módulo se registra en window.CR.modulos; la app funciona aunque falten. -->
+<script defer src="acceso.js"></script>
+<script defer src="ruta.js"></script>
+<script defer src="fichas.js"></script>
+<script defer src="portada.js"></script>
+<script defer src="explorar.js"></script>
+<script defer src="instalar.js"></script>
+<script defer src="panoramas.js"></script>
+<script defer src="planificador.js"></script>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="#inicio" aria-label="Chile Rutas, inicio">
+    <img class="logo" src="logo-chilerutas.png" alt="" width="46" height="44">
+    <span class="marca-texto">Chile <b>Rutas</b></span>
+  </a>
+  <button class="btn-icono" id="btn-buscar" type="button" aria-label="Buscar y favoritos" hidden><span data-ico="buscar" data-tam="20" aria-hidden="true"></span></button>
+  <button class="chip-region" id="btn-region" type="button" aria-label="Elegir región">
+    <span id="region-actual">Los Ríos</span> <span aria-hidden="true">▾</span>
+  </button>
+</header>
+
+<main id="vistas">
+  <section class="vista" id="vista-inicio" data-vista="inicio">
+    <div class="hero">
+      <img class="logo-hero" src="logo-chilerutas.png" alt="Logo de Chile Rutas" width="241" height="228">
+      <p class="antetitulo">Guía de viaje · Chile</p>
+      <h1>¿A dónde vamos hoy?</h1>
+      <p>Cascadas, lagos, pesca, camping y bencineras en un mapa. <b>Los Ríos es gratis.</b></p>
+    </div>
+    <nav class="botones-inicio" aria-label="Accesos principales">
+      <a class="boton-grande b-mapa" href="#mapa"><span class="ico" data-ico="mapa" aria-hidden="true"></span><span class="txt">Mapa<small>Todo en un vistazo</small></span></a>
+      <a class="boton-grande b-cerca" href="#explorar"><span class="ico" data-ico="explorar" aria-hidden="true"></span><span class="txt">Explorar<small>Por categoría</small></span></a>
+      <a class="boton-grande b-ruta" href="#viaje"><span class="ico" data-ico="viaje" aria-hidden="true"></span><span class="txt">Tu viaje<small>Bencina y peajes</small></span></a>
+      <a class="boton-grande b-desc" href="#cerca"><span class="ico" data-ico="cerca" aria-hidden="true"></span><span class="txt">Cerca de mí<small>Lo más próximo</small></span></a>
+    </nav>
+    <div class="tarjeta pase">
+      <div>
+        <p class="antetitulo"><span data-ico="pase" data-tam="16" aria-hidden="true"></span> Socio fundador</p>
+        <h2>Pase Chile Rutas</h2>
+        <p>Todas las regiones, Mi ruta, fichas con audio, uso sin conexión y descuentos.</p>
+        <p class="solo-play">¿Ya tienes un código del Pase? Ingrésalo para abrir todas las regiones en este teléfono.</p>
+        <p class="precio solo-web"><b>$2.990 al año</b> para los primeros 500 socios fundadores. Después, $7.990 al año.</p>
+        <p class="pase-activo-txt">Activo en este teléfono: las 16 regiones están abiertas.</p>
+      </div>
+      <button class="boton primario" type="button" data-accion="desbloquear">Desbloquear Chile completo</button>
+    </div>
+    <h2 class="titulo-seccion">Regiones de Chile</h2>
+    <ul class="lista-regiones" id="lista-regiones"><li class="cargando">Cargando regiones…</li></ul>
+    <p class="atribucion-pie" id="atribucion-inicio"></p>
+  </section>
+
+  <section class="vista vista-mapa" id="vista-mapa" data-vista="mapa" hidden>
+    <div id="mapa" role="region" aria-label="Mapa"></div>
+    <div class="capas" id="capas" role="group" aria-label="Capas del mapa"></div>
+  </section>
+
+  <section class="vista" id="vista-explorar" data-vista="explorar" hidden>
+    <h1>Explorar</h1>
+    <p class="nota">Cargando…</p>
+  </section>
+
+  <section class="vista" id="vista-viaje" data-vista="viaje" hidden>
+    <h1>Calcula tu viaje</h1>
+    <p class="nota">Cargando…</p>
+  </section>
+
+  <section class="vista" id="vista-cerca" data-vista="cerca" hidden>
+    <h1>Cerca de mí</h1>
+    <p class="nota">Tu ubicación se usa solo en este teléfono: no se guarda ni se envía.</p>
+    <button class="boton primario ancho" type="button" id="btn-ubicar">Buscar lo más cercano</button>
+    <div id="resultado-cerca" aria-live="polite"></div>
+  </section>
+
+  <section class="vista" id="vista-ruta" data-vista="ruta" hidden>
+    <h1>Mi ruta</h1>
+    <div id="contenido-ruta">
+      <div class="tarjeta vacia">
+        <p class="grande" data-ico="ruta" data-tam="44"></p>
+        <p>Muy pronto podrás armar tu ruta: elegir paradas, ver distancias y llevarla sin conexión.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="vista" id="vista-planifica" data-vista="planifica" hidden>
+    <h1>Planifica tu aventura</h1>
+    <p class="nota">Cargando…</p>
+  </section>
+
+  <section class="vista" id="vista-descuentos" data-vista="descuentos" hidden>
+    <h1>Descuentos</h1>
+    <div class="tarjeta vacia">
+      <p class="grande" data-ico="descuentos" data-tam="44"></p>
+      <p><b>Próximamente.</b> Estamos sumando alojamientos, campings y tiendas de pesca y outdoor con descuentos para socios del Pase.</p>
+      <p>¿Tienes un negocio turístico? Súmate a la red.</p>
+      <a class="boton primario" href="https://ig.me/m/chilerutas.cl" target="_blank" rel="noopener">Súmate a la red</a>
+    </div>
+    <p class="nota centro">Síguenos en <a href="https://www.instagram.com/chilerutas.cl/" target="_blank" rel="noopener">@chilerutas.cl</a> · <a href="privacidad.html">Privacidad</a></p>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Navegación">
+  <a href="#inicio" data-tab="inicio"><span data-ico="inicio" aria-hidden="true"></span>Inicio</a>
+  <a href="#mapa" data-tab="mapa"><span data-ico="mapa" aria-hidden="true"></span>Mapa</a>
+  <a href="#explorar" data-tab="explorar"><span data-ico="explorar" aria-hidden="true"></span>Explorar</a>
+  <a href="#ruta" data-tab="ruta"><span data-ico="ruta" aria-hidden="true"></span>Mi ruta</a>
+  <a href="#descuentos" data-tab="descuentos"><span data-ico="descuentos" aria-hidden="true"></span>Descuentos</a>
+</nav>
+
+<div class="velo" id="velo" hidden></div>
+<div class="hoja" id="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" hidden>
+  <button class="cerrar" type="button" id="hoja-cerrar" aria-label="Cerrar">✕</button>
+  <div id="hoja-contenido"></div>
+</div>
+<noscript><p class="nota centro">Chile Rutas necesita JavaScript activado.</p></noscript>
+</body>
+</html>

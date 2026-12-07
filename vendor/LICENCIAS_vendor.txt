@@ -1,0 +1,8 @@
+Leaflet 1.9.4 (BSD-2-Clause, https://github.com/Leaflet/Leaflet/blob/main/LICENSE)
+Leaflet.markercluster 1.5.3 (MIT, https://github.com/Leaflet/Leaflet.markercluster/blob/master/MIT-LICENCE.txt)
+Descargados de cdnjs.cloudflare.com el 01-12-2026.
+MapLibre GL JS 5.24.1 (BSD-3-Clause, https://github.com/maplibre/maplibre-gl-js/blob/v5.24.1/LICENSE.txt) — maplibre-gl.js
+@maplibre/maplibre-gl-leaflet 0.1.4 (ISC, https://github.com/maplibre/maplibre-gl-leaflet/blob/main/LICENSE) — leaflet-maplibre-gl.js
+Descargados del registro npm (registry.npmjs.org) el 06-12-2026.
+estilo-mapa.json: estilo propio de Chile Rutas sobre «Positron» de OpenFreeMap (https://openfreemap.org; uso comercial
+permitido; atribución «OpenFreeMap © OpenMapTiles Data from OpenStreetMap»). Lo genera taller/chile_rutas_estilo_mapa.py.

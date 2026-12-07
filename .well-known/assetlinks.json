@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "cl.chilerutas.app",
+      "sha256_cert_fingerprints": [
+        "B1:37:B8:97:1A:1E:4C:B3:49:5F:D7:23:A0:03:2D:61:FE:14:51:2E:BE:71:D9:2F:6F:0F:7E:C2:79:4F:89:F4"
+      ]
+    }
+  }
+]
