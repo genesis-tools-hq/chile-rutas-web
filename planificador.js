@@ -155,7 +155,12 @@
         if (ints.familiar && /hotel|chalet|apartment|cabin|cabaña/i.test(String(p.tipo) + " " + p.nombre)) s += 2;
         return { p: p, s: s };
       }).sort(function (a, b) { return b.s - a.s; });
-      return { capa: ints.camping ? "camping" : "alojamiento", lista: cand.slice(0, 3).map(function (x) { return x.p; }), total: cand.length };
+      // Primeras 3 de tipos distintos (cabañas, hostal, hotel…) para dar alternativas reales; luego el resto por puntaje.
+      var primeros = [], tipos = {};
+      cand.forEach(function (x) { var t = String(x.p.tipo || ""); if (primeros.length < 3 && !tipos[t]) { tipos[t] = true; primeros.push(x); } });
+      cand.forEach(function (x) { if (primeros.length < 3 && primeros.indexOf(x) < 0) primeros.push(x); });
+      var resto = cand.filter(function (x) { return primeros.indexOf(x) < 0; });
+      return { capa: ints.camping ? "camping" : "alojamiento", lista: primeros.concat(resto).slice(0, 15).map(function (x) { return x.p; }), total: cand.length, centro: centro };
     }
 
     // Bencinera más cercana a un punto (solo datos de regiones abiertas; si no hay a menos de 40 km, se avisa).
@@ -221,9 +226,9 @@
     return caja;
   }
   function abrir(p, capa) { var c = capaDe(capa || p._capa); CR.fichaCompleta ? CR.fichaCompleta(p, c) : CR.verEnMapa(p); }
-  function filaParada(x, etiqueta) {
+  function filaParada(x, etiqueta, extra) {
     var p = x.p || x, capa = x.capa || p._capa;
-    var sub = [etiqueta || CR.util.etiquetaTipo(p.tipo) || (capaDe(capa) || {}).nombre, (p.lugar && p.lugar.localidad) || (p.comuna && !/sin dato/i.test(p.comuna) ? p.comuna : "")].filter(Boolean).join(" · ");
+    var sub = [etiqueta || CR.util.etiquetaTipo(p.tipo) || (capaDe(capa) || {}).nombre, (p.lugar && p.lugar.localidad) || (p.comuna && !/sin dato/i.test(p.comuna) ? p.comuna : ""), extra].filter(Boolean).join(" · ");
     return el("button", { clase: "plan-parada", type: "button", onclick: function () { abrir(p, capa); } }, [
       miniatura(x), el("span", { clase: "plan-parada-txt" }, [el("b", { texto: p.nombre }), el("span", { texto: sub })])
     ]);
@@ -255,8 +260,19 @@
       if (d.libre) hijos.push(el("p", { clase: "nota", texto: "Día libre: descansa o vuelve a tu lugar favorito de la zona." }));
       if (d.noche && d.noche.lista.length && d.mismaBase) hijos.push(el("p", { clase: "plan-noche-t", texto: "Noche en la misma base" }));
       else if (d.noche && d.noche.lista.length) {
-        hijos.push(el("p", { clase: "plan-noche-t", texto: d.noche.capa === "camping" ? "Dónde acampar" : "Dónde dormir" }));
-        hijos.push(filaParada({ p: d.noche.lista[0], capa: d.noche.capa }, (d.noche.total > 1 ? "+" + (d.noche.total - 1) + " opciones cerca" : "")));
+        var nn = d.noche, VISIBLES = 3;
+        hijos.push(el("p", { clase: "plan-noche-t", texto: (nn.capa === "camping" ? "Dónde acampar" : "Dónde dormir") + (nn.total > 1 ? " · " + nn.total + " opciones" : "") }));
+        var filaNoche = function (q) { return filaParada({ p: q, capa: nn.capa }, null, nn.centro ? "a " + CR.util.fmtKm(km(q, nn.centro)) + " de la base" : ""); };
+        nn.lista.slice(0, VISIBLES).forEach(function (q) { hijos.push(filaNoche(q)); });
+        if (nn.lista.length > VISIBLES) {
+          var mas = el("button", { clase: "boton secundario ancho plan-mas", type: "button", texto: "Ver " + (nn.lista.length - VISIBLES) + " opciones más" });
+          mas.addEventListener("click", function () {
+            nn.lista.slice(VISIBLES).forEach(function (q) { mas.parentNode.insertBefore(filaNoche(q), mas); });
+            if (nn.total > nn.lista.length) mas.parentNode.insertBefore(el("p", { clase: "nota", texto: "Hay " + (nn.total - nn.lista.length) + " más en el mapa: activa la categoría " + (nn.capa === "camping" ? "Camping" : "Alojamiento") + "." }), mas);
+            mas.remove();
+          });
+          hijos.push(mas);
+        }
       }
       if (d.bencina) {
         if (d.bencina.p) hijos.push(filaParada({ p: d.bencina.p, capa: "bencineras" }, "Bencinera · a " + CR.util.fmtKm(d.bencina.d) + " de la base"));

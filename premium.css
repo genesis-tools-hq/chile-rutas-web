@@ -611,3 +611,5 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
 .tm-portada { height: 124px; }
 .tarjeta-mapa .tm-acciones .boton { flex: 1 1 auto; padding: 11px 10px; }
 .tarjeta-mapa .tm-acciones .boton.primario { flex: 2 1 auto; }
+
+.plan-mas { margin: 6px 0 4px; font-size: .86rem; }
