@@ -858,6 +858,7 @@
   CR.centrarEnMi = centrarEnMi;
   function nuevaPosicion(pos) {
     var primera = !yo.pos;
+    if (primera) { try { localStorage.removeItem(CLAVE_AUTO); } catch (e) {} }  // permiso dado: la apertura automática vuelve a valer
     yo.pos = { lat: pos.coords.latitude, lon: pos.coords.longitude, precision: pos.coords.accuracy || 0 };
     if (!mapa) return;
     var ll = [yo.pos.lat, yo.pos.lon];
@@ -879,7 +880,10 @@
   }
   function errorPosicion(err) {
     pararSeguir();
-    if (!yo.pedido) return;  // ubicación automática: si falla, no molestamos
+    if (!yo.pedido) {  // ubicación automática: si falla, no molestamos; si la negaste, no volvemos a pedirla sola
+      if (err && err.code === 1) { try { localStorage.setItem(CLAVE_AUTO, "no"); } catch (e) {} }
+      return;
+    }
     yo.pedido = false; yo.siguiendo = false; pintarBotonYo();
     (CR.toast || aviso)(err && err.code === 1
       ? "Para verte en el mapa, permite la ubicación para este sitio en los ajustes del navegador."
@@ -900,12 +904,18 @@
     ]);
     v.appendChild(yo.avisoRegion);
   }
-  // Al abrir el mapa: si el permiso ya estaba dado, mostramos tu punto sin preguntar ni mover el mapa.
+  // Al abrir el mapa mostramos tu punto sin apretar el botón y sin mover el mapa. La primera vez el teléfono pide
+  // permiso; si lo niegas, no volvemos a preguntar solos (el botón sigue funcionando).
+  var CLAVE_AUTO = "cr_ubic_auto";
+  function autoNegada() { try { return localStorage.getItem(CLAVE_AUTO) === "no"; } catch (e) { return false; } }
   function ubicacionAlAbrirMapa() {
     if (yo.pedido) { empezarSeguir(); return; }
+    if (!("geolocation" in navigator)) return;
     if (navigator.permissions && navigator.permissions.query) {
-      navigator.permissions.query({ name: "geolocation" }).then(function (st) { if (st.state === "granted") empezarSeguir(); }).catch(function () {});
-    }
+      navigator.permissions.query({ name: "geolocation" }).then(function (st) {
+        if (st.state === "granted" || (st.state === "prompt" && !autoNegada())) empezarSeguir();
+      }).catch(function () { if (!autoNegada()) empezarSeguir(); });
+    } else if (!autoNegada()) empezarSeguir();
   }
   document.addEventListener("cr:vista", function (e) {
     if (e.detail.vista === "mapa") { ubicacionAlAbrirMapa(); setTimeout(refrescarCarrusel, 80); repintarBase(); } else { pararSeguir(); cerrarTarjeta(); }
