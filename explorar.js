@@ -148,6 +148,17 @@
       ])
     ]);
   }
+  // Orden sin ubicación (11-12): lo conocido y con foto primero, no por abecedario (antes salía «La Plaza», una laguna
+  // de 27 ha, antes que el lago General Carrera). Foto propia > foto del entorno > artículo de Wikipedia > Wikidata >
+  // descripción real > verificado; a igualdad, el más grande (lagos con superficie calculada).
+  function relevancia(p, clave) {
+    var fu = (p.fuentes || []).join(" "), res = sinDato(p.resumen) ? "" : String(p.resumen);
+    var r = (tieneFoto(p) ? 64 : (CR.fotoEntorno && CR.fotoEntorno(p, clave) ? 16 : 0))
+      + (p.resumen_fuente || /wikipedia\.org/.test(fu) ? 8 : 0) + (/^wd-/.test(p.id || "") || /wikidata\.org/.test(fu) ? 4 : 0)
+      + (res && !/^Superficie aproximada/.test(res) ? 2 : 0) + (p.verificado ? 1 : 0);
+    var ha = /([\d.]+)\s*ha\b/.exec(res);
+    return r + (ha ? Math.min(0.99, Math.log10(1 + parseFloat(ha[1].replace(/\./g, ""))) / 7) : 0);
+  }
   function pintarExplorar(cont) {
     cont.textContent = "";
     var slug = CR.regionActual || (CR.indice && CR.indice.region_gratis), reg = CR.region(slug);
@@ -189,9 +200,9 @@
       var q = plano(estado.texto);
       var xs = itemsDe(cat).filter(function (p) { return !q || plano(p.nombre + " " + lugarCorto(p) + " " + (p.tipo || "")).indexOf(q) >= 0; })
         .map(function (p) { return { p: p, d: estado.pos ? CR.util.distanciaKm(estado.pos.lat, estado.pos.lon, p.lat, p.lon) : null, conv: CR.convenio(p) }; });
+      xs.forEach(function (x) { x.r = relevancia(x.p, capa.clave); });
       xs.sort(function (a, b) {
-        return (!!b.conv - !!a.conv) || (estado.pos ? a.d - b.d : 0) || (tieneFoto(b.p) - tieneFoto(a.p))
-          || ((b.p.verificado ? 1 : 0) - (a.p.verificado ? 1 : 0)) || String(a.p.nombre).localeCompare(String(b.p.nombre), "es");
+        return (!!b.conv - !!a.conv) || (estado.pos ? a.d - b.d : 0) || (b.r - a.r) || String(a.p.nombre).localeCompare(String(b.p.nombre), "es");
       });
       var convs = xs.filter(function (x) { return x.conv; }).length;
       lista.appendChild(el("p", { clase: "lista-cuenta", texto: xs.length + " " + cat.t.toLowerCase() + (convs ? " · " + convs + " con descuento para socios" : "") }));

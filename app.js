@@ -318,7 +318,7 @@
     crearControlSatelite(mapa);
     mapa.on("click", cerrarTarjeta);
     mapa.on("zoomend", zoomClase);
-    mapa.on("moveend", function () { clearTimeout(crearMapa._t); crearMapa._t = setTimeout(refrescarCarrusel, 180); });
+    mapa.on("moveend", function () { clearTimeout(crearMapa._t); crearMapa._t = setTimeout(function () { refrescarCarrusel(yo.siguiendo); }, 180); });
     zoomClase();
     grupo = L.markerClusterGroup({
       showCoverageOnHover: false, chunkedLoading: true, spiderfyOnMaxZoom: true, disableClusteringAtZoom: 16, spiderfyDistanceMultiplier: 1.4,
@@ -433,7 +433,7 @@
     grupo.addLayers(normales);
     conv.forEach(function (m) { grupoConv.addLayer(m); });
     CR.enMapa = normales.length + conv.length;
-    pintarChips(); pintarRadio(); refrescarCarrusel();
+    pintarChips(); pintarRadio(); if (carrusel) carrusel._clave = null; refrescarCarrusel();
     if (lista.abierta) pintarLista();
   }
   CR.aplicarFiltrosMapa = aplicarFiltros;
@@ -510,6 +510,10 @@
     panelLista = el("div", { clase: "panel-lista", id: "panel-lista", hidden: true, role: "region", "aria-label": "Listado de lugares" });
     v.appendChild(panelLista); v.appendChild(carrusel); v.appendChild(botonLista);
     [carrusel, botonLista, panelLista].forEach(function (x) { L.DomEvent.disableClickPropagation(x); L.DomEvent.disableScrollPropagation(x); });
+    // Marca cuándo el usuario desliza el carrusel o la lista: mientras lo hace, el GPS no los rearma (11-12).
+    [carrusel, panelLista].forEach(function (x) {
+      ["touchstart", "touchmove", "scroll", "wheel", "pointerdown"].forEach(function (ev) { x.addEventListener(ev, function () { x._toque = Date.now(); }, { passive: true }); });
+    });
     pintarBotonLista(0);
   }
   function pintarBotonLista(n) {
@@ -565,10 +569,33 @@
     b.addEventListener("click", function () { if (lista.abierta) cerrarLista(); seleccionar(p); });
     return b;
   }
-  function refrescarCarrusel() {
+  // Distancias al día sin rearmar las tarjetas (no mueve el carrusel).
+  function actualizarDistancias(cont) {
+    if (!cont) return;
+    cont.querySelectorAll(".lugar-card[data-id]").forEach(function (b) {
+      var p = puntoPorId(b.getAttribute("data-id")), s = b.querySelector(".lc-dist"), d = p ? textoDist(p) : null;
+      if (s && d) s.textContent = d;
+    });
+  }
+  function puntoPorId(id) {
+    var m = CR.marcadores[id];
+    if (!m) return null;
+    var r = null;
+    Object.keys(CR.datos).some(function (s) { return CAPAS.some(function (c) { return (CR.datos[s][c.clave] || []).some(function (q) { if (q._id === id) { r = q; return true; } return false; }); }); });
+    return r;
+  }
+  function recienTocado(x) { return x && x._toque && Date.now() - x._toque < 15000; }
+  // porGPS: llamada por un cambio de posición. Antes rearmaba el carrusel y lo devolvía a la primera tarjeta cada
+  // pocos segundos mientras el usuario lo deslizaba (video del 11-12). Ahora: misma lista -> solo distancias;
+  // lista distinta por GPS mientras el usuario lo usa -> se espera.
+  function refrescarCarrusel(porGPS) {
     if (!carrusel || !mapa || !estaVisible("mapa")) return;
     var vis = ordenar(puntosEnVista(), origen());
     pintarBotonLista(vis.length);
+    var clave = vis.slice(0, 20).map(function (p) { return p._id; }).join("|");
+    if (clave && clave === carrusel._clave) { actualizarDistancias(carrusel); return; }
+    if (porGPS === true && recienTocado(carrusel)) { actualizarDistancias(carrusel); return; }
+    carrusel._clave = clave;
     carrusel.textContent = "";
     if (!vis.length) {
       var hay = todosLosPuntos().some(pasa);
@@ -903,6 +930,7 @@
     pintarBotonYo();
   }
   CR.centrarEnMi = centrarEnMi;
+  CR._nuevaPosicion = function (pos) { nuevaPosicion(pos); };  // para las pruebas
   function nuevaPosicion(pos) {
     var primera = !yo.pos;
     if (primera) { try { localStorage.removeItem(CLAVE_AUTO); } catch (e) {} }  // permiso dado: la apertura automática vuelve a valer
@@ -922,7 +950,11 @@
     var ahora = Date.now(), u = yo.ultimo;
     if (primera || !u || ahora - u.t > 8000 || distanciaKm(u.lat, u.lon, yo.pos.lat, yo.pos.lon) > 0.15) {
       yo.ultimo = { t: ahora, lat: yo.pos.lat, lon: yo.pos.lon };
-      if (filtro.radio) aplicarFiltros(); else { refrescarCarrusel(); if (lista.abierta) pintarLista(); }
+      if (filtro.radio && !recienTocado(carrusel) && !recienTocado(panelLista)) aplicarFiltros();
+      else {
+        refrescarCarrusel(true);
+        if (lista.abierta) { if (recienTocado(panelLista)) actualizarDistancias(panelLista); else { var y = panelLista.scrollTop; pintarLista(); panelLista.scrollTop = y; } }
+      }
     }
   }
   function errorPosicion(err) {
