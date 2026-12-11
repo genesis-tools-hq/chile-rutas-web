@@ -232,7 +232,19 @@
     return vs.filter(function (v) { return /^es[-_]CL/i.test(v.lang); })[0] || vs.filter(function (v) { return /^es[-_](419|US|MX|AR)/i.test(v.lang); })[0]
       || vs.filter(function (v) { return /^es/i.test(v.lang); })[0] || null;
   }
-  function detener() { if (hayVoz()) speechSynthesis.cancel(); pintarControles("parado"); }
+  // iPhone (11-12): (1) cancel() + speak() en el mismo instante deja a Safari mudo; solo se cancela si algo suena,
+  // y se habla un momento después. (2) La voz del navegador obedece al interruptor de silencio: un audio mudo en
+  // bucle, iniciado en el mismo toque, pasa la sesión a «reproducción» para que se escuche igual.
+  var SILENCIO = "data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAGAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA", mudo = null, vigia = null;
+  function sesionAudio(on) {
+    try {
+      if (on) {
+        if (!mudo) { mudo = new Audio(SILENCIO); mudo.loop = true; mudo.setAttribute("playsinline", ""); }
+        var pr = mudo.play(); if (pr && pr.catch) pr.catch(function () {});
+      } else if (mudo) mudo.pause();
+    } catch (e) {}
+  }
+  function detener() { clearTimeout(vigia); if (hayVoz()) speechSynthesis.cancel(); sesionAudio(false); pintarControles("parado"); }
   var controles = null;
   function pintarControles(estado) {
     if (!controles) return;
@@ -240,18 +252,38 @@
     controles.pausa.hidden = estado === "parado";
     controles.detener.hidden = estado === "parado";
     controles.pausa.textContent = estado === "pausa" ? "▶ Seguir" : "⏸ Pausa";
+    if (controles.nota && estado !== "parado") controles.nota.hidden = true;
   }
   function hablar(txt) {
-    speechSynthesis.cancel();
+    sesionAudio(true);
+    var ocupado = speechSynthesis.speaking || speechSynthesis.pending, empezo = false, mios = controles;
+    if (ocupado) speechSynthesis.cancel();
     // Frases cortas: algunos teléfonos cortan los textos largos.
-    var partes = txt.match(/[^.!?:]+[.!?:]?/g) || [txt], v = elegirVoz();
-    partes.forEach(function (t, i) {
-      var u = new SpeechSynthesisUtterance(t.trim());
-      u.lang = v ? v.lang : "es-CL"; if (v) u.voice = v; u.rate = 1;
-      if (i === partes.length - 1) u.onend = function () { pintarControles("parado"); };
-      speechSynthesis.speak(u);
+    var partes = (txt.match(/[^.!?:]+[.!?:]?/g) || [txt]).map(function (t) { return t.trim(); }).filter(Boolean), v = elegirVoz();
+    var fin = function () { clearTimeout(vigia); sesionAudio(false); if (controles === mios) pintarControles("parado"); };
+    var us = partes.map(function (t, i) {
+      var u = new SpeechSynthesisUtterance(t);
+      u.lang = v ? v.lang : "es-ES"; if (v) u.voice = v; u.rate = 1;
+      u.onstart = function () { empezo = true; };
+      u.onerror = function (e) { if (!e || (e.error !== "interrupted" && e.error !== "canceled")) fin(); };
+      if (i === partes.length - 1) u.onend = fin;
+      return u;
     });
+    var decir = function () {
+      if (speechSynthesis.paused) speechSynthesis.resume();  // Safari a veces queda «en pausa» tras cambiar de página
+      us.forEach(function (u) { speechSynthesis.speak(u); });
+    };
+    if (ocupado) setTimeout(decir, 150); else decir();
     pintarControles("hablando");
+    clearTimeout(vigia);
+    vigia = setTimeout(function () {
+      if (empezo || speechSynthesis.speaking || controles !== mios) return;
+      speechSynthesis.cancel(); sesionAudio(false); pintarControles("parado");
+      if (controles && controles.nota) {
+        controles.nota.textContent = "No se escuchó la voz. Sube el volumen, revisa que el iPhone no esté en silencio (interruptor lateral) y vuelve a tocar «Escuchar».";
+        controles.nota.hidden = false;
+      }
+    }, 4000);
   }
 
   // ---------- hoja ----------
@@ -274,8 +306,9 @@
         } }),
         detener: el("button", { clase: "boton secundario", type: "button", texto: "⏹ Detener", onclick: detener })
       };
+      controles.nota = el("p", { clase: "nota", role: "status", hidden: true });
       var barra = el("div", { clase: "barra-audio" }, [controles.escuchar, controles.pausa, controles.detener]);
-      nodos.push(barra);
+      nodos.push(barra); nodos.push(controles.nota);
       pintarControles("parado");
       // Si el teléfono no tiene ninguna voz instalada, el botón se oculta.
       setTimeout(function () { var vs = speechSynthesis.getVoices(); if (vs && vs.length === 0) { setTimeout(function () { if (!speechSynthesis.getVoices().length) barra.hidden = true; }, 1500); } }, 300);
@@ -530,7 +563,8 @@
         } }),
         detener: el("button", { clase: "boton secundario", type: "button", texto: "⏹ Detener", onclick: detener })
       };
-      nodos.push(el("div", { clase: "barra-audio" }, [controles.escuchar, controles.pausa, controles.detener]));
+      controles.nota = el("p", { clase: "nota", role: "status", hidden: true });
+      nodos.push(el("div", { clase: "barra-audio" }, [controles.escuchar, controles.pausa, controles.detener])); nodos.push(controles.nota);
       pintarControles("parado");
     }
 
@@ -600,7 +634,7 @@
       if (hayVoz() && speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = function () {};
       var cerrar = CR.cerrarHoja;
       CR.cerrarHoja = function () { if (controles) detener(); controles = null; return cerrar.apply(this, arguments); };
-      window.addEventListener("pagehide", function () { if (hayVoz()) speechSynthesis.cancel(); });
+      window.addEventListener("pagehide", function () { if (hayVoz()) speechSynthesis.cancel(); sesionAudio(false); });
     }
   });
 })();
