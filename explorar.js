@@ -143,7 +143,7 @@
       ]),
       el("div", { clase: "item-acciones" }, [
         el("button", { clase: "mini", type: "button", onclick: function () { CR.verEnMapa(p); } }, [CR.iconoNodo ? CR.iconoNodo("mapa", 15) : "", "Mapa"]),
-        el("a", { clase: "mini", href: "https://www.google.com/maps/dir/?api=1&destination=" + p.lat + "," + p.lon, target: "_blank", rel: "noopener" }, [CR.iconoNodo ? CR.iconoNodo("ruta", 15) : "", "Cómo llegar"]),
+        el("a", { clase: "mini", href: "https://www.google.com/maps/dir/?api=1&destination=" + CR.destinoLlegar(p), target: "_blank", rel: "noopener" }, [CR.iconoNodo ? CR.iconoNodo("ruta", 15) : "", "Cómo llegar"]),
         wa ? el("a", { clase: "mini wa", href: wa, target: "_blank", rel: "noopener", texto: "WhatsApp" }) : null
       ])
     ]);

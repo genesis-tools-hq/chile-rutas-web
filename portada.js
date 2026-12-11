@@ -317,7 +317,7 @@
       [svg("path", { d: ICONOS[nombre], fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round" })]);
   }
   function bloqueLlegar(p) {
-    var el = CR.util.el, e = estimacion(p), base = "https://www.google.com/maps/dir/?api=1&destination=" + p.lat + "," + p.lon + "&travelmode=";
+    var el = CR.util.el, e = estimacion(p), base = "https://www.google.com/maps/dir/?api=1&destination=" + CR.destinoLlegar(p) + "&travelmode=";
     var caja = el("section", { clase: "llegar" }, [el("h3", { texto: "Cómo llegar" })]);
     if (e) {
       caja.appendChild(el("div", { clase: "llegar-resumen" }, e.d < 1.5

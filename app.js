@@ -686,9 +686,12 @@
     return d;
   };
   // Google Maps calcula la ruta y la distancia real por carretera (desde tu ubicación si la diste).
+  // Destino para Google Maps: las unidades CONAF que vienen de un polígono (punto = centro del área) van por su
+  // nombre oficial (campo «llegar»), que Google resuelve al acceso; el resto, por coordenadas (11-12).
+  CR.destinoLlegar = function (p) { return p && p.llegar ? encodeURIComponent(p.llegar) : p.lat + "," + p.lon; };
   function enlaceLlegar(p) {
     return "https://www.google.com/maps/dir/?api=1" + (yo.pos ? "&origin=" + yo.pos.lat.toFixed(5) + "," + yo.pos.lon.toFixed(5) : "") +
-      "&destination=" + p.lat + "," + p.lon + "&travelmode=driving";
+      "&destination=" + CR.destinoLlegar(p) + "&travelmode=driving";
   }
   CR.enlaceLlegar = enlaceLlegar;
 

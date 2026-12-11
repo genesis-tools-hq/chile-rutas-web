@@ -55,7 +55,7 @@
         "SUMMARY:" + escICS((i + 1) + ". " + (p.nombre || "Parada")),
         "LOCATION:" + escICS(p.lat.toFixed(6) + ", " + p.lon.toFixed(6)),
         "GEO:" + p.lat.toFixed(6) + ";" + p.lon.toFixed(6),
-        "DESCRIPTION:" + escICS("Parada " + (i + 1) + " de " + paradas.length + " en Mi ruta de Chile Rutas.\nCómo llegar: https://www.google.com/maps/dir/?api=1&destination=" + p.lat + "," + p.lon),
+        "DESCRIPTION:" + escICS("Parada " + (i + 1) + " de " + paradas.length + " en Mi ruta de Chile Rutas.\nCómo llegar: https://www.google.com/maps/dir/?api=1&destination=" + CR.destinoLlegar(p)),
         "END:VEVENT");
     });
     l.push("END:VCALENDAR");
@@ -63,9 +63,9 @@
   }
   function enlaceGoogle(paradas) {
     if (!paradas.length) return null;
-    var f = function (p) { return p.lat.toFixed(6) + "," + p.lon.toFixed(6); };
-    var u = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + f(paradas[paradas.length - 1]);
-    if (paradas.length > 1) u += "&origin=" + f(paradas[0]);
+    var f = function (p) { return p.llegar ? p.llegar : p.lat.toFixed(6) + "," + p.lon.toFixed(6); };
+    var u = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(f(paradas[paradas.length - 1]));
+    if (paradas.length > 1) u += "&origin=" + encodeURIComponent(f(paradas[0]));
     var medio = paradas.slice(1, -1).slice(0, 9);
     if (medio.length) u += "&waypoints=" + encodeURIComponent(medio.map(f).join("|"));
     return u;
@@ -87,7 +87,7 @@
     var r = leer();
     if (r.paradas.some(function (x) { return x.id === p._id; })) { CR.toast("«" + (p.nombre || "Parada") + "» ya está en tu ruta."); return false; }
     if (r.paradas.length >= MAX) { CR.toast("Tu ruta ya tiene " + MAX + " paradas."); return false; }
-    r.paradas.push({ id: p._id, nombre: p.nombre || (capa && capa.nombre) || "Parada", capa: p._capa || (capa && capa.clave), region: region, lat: p.lat, lon: p.lon, tipo: p.tipo || "" });
+    r.paradas.push({ id: p._id, nombre: p.nombre || (capa && capa.nombre) || "Parada", capa: p._capa || (capa && capa.clave), region: region, lat: p.lat, lon: p.lon, tipo: p.tipo || "", llegar: p.llegar || undefined });
     guardar(r);
     CR.toast("Agregado a Mi ruta (" + r.paradas.length + (r.paradas.length === 1 ? " parada)" : " paradas)"));
     return true;
@@ -198,7 +198,7 @@
         el("div", { clase: "mini-acciones no-imprimir" }, [
           el("button", { type: "button", clase: "boton secundario", "aria-label": "Subir " + p.nombre, texto: "↑", disabled: i === 0 ? "disabled" : null, onclick: function () { mover(i, -1); } }),
           el("button", { type: "button", clase: "boton secundario", "aria-label": "Bajar " + p.nombre, texto: "↓", disabled: i === ps.length - 1 ? "disabled" : null, onclick: function () { mover(i, 1); } }),
-          el("a", { clase: "boton secundario", href: "https://www.google.com/maps/dir/?api=1&destination=" + p.lat + "," + p.lon, target: "_blank", rel: "noopener", texto: "Cómo llegar" }),
+          el("a", { clase: "boton secundario", href: "https://www.google.com/maps/dir/?api=1&destination=" + CR.destinoLlegar(p), target: "_blank", rel: "noopener", texto: "Cómo llegar" }),
           el("button", { type: "button", clase: "boton secundario", "aria-label": "Quitar " + p.nombre, texto: "Quitar", onclick: function () { quitar(p.id); } })
         ])
       ]));
