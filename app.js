@@ -362,6 +362,11 @@
   }
 
   // ---------- categorías y filtros ----------
+  // Parques y reservas: subcategoría de Atractivos con botón propio en el mapa (pedido del 11-12). Mismos tipos que Explorar.
+  var PARQUES = /^(parque_nacional|parque|reserva|monumento_natural|santuario|area_protegida|jardin_botanico)$/;
+  function esParque(p) { return p._capa === "destinos" && PARQUES.test(String(p.tipo || "")); }
+  CR.esParque = esParque;
+  function hayParques() { return Object.keys(CR.datos).some(function (s) { return (CR.datos[s].destinos || []).some(function (p) { return PARQUES.test(String(p.tipo || "")); }); }); }
   function hayDatos(clave) { return Object.keys(CR.datos).some(function (s) { return Array.isArray(CR.datos[s][clave]) && CR.datos[s][clave].length; }); }
   function pintarChips() {
     var cont = $("capas");
@@ -375,6 +380,7 @@
     cont.appendChild(bf);
     var cats = CAPAS.filter(function (c) { return c.clave === "destinos" || hayDatos(c.clave); }).map(function (c) { return { k: c.clave, nombre: CORTO[c.clave] || c.nombre, ico: c.clave, col: color(c) }; });
     cats.splice(1, 0, { k: "descuentos", nombre: "Descuentos", ico: "descuentos", col: "#B8860B", oro: true });
+    if (hayParques()) cats.splice(2, 0, { k: "parques", nombre: "Parques y reservas", ico: "parque", col: "#2E7D32" });
     cats.push({ k: "todo", nombre: "Todo", ico: "lista", col: "#1E5B43" });
     cats.forEach(function (c) {
       var on = filtro.cat === c.k;
@@ -398,6 +404,7 @@
   function pasa(p) {
     var conv = convenioDe(p);
     if (filtro.cat === "descuentos") { if (!conv) return false; }
+    else if (filtro.cat === "parques") { if (!esParque(p)) return false; }
     else if (filtro.cat !== "todo" && p._capa !== filtro.cat) return false;
     if (filtro.desc && !conv) return false;
     if (filtro.wa && !tieneWA(p)) return false;
