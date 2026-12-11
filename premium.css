@@ -613,3 +613,8 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
 .tarjeta-mapa .tm-acciones .boton.primario { flex: 2 1 auto; }
 
 .plan-mas { margin: 6px 0 4px; font-size: .86rem; }
+
+/* Tarjetas del mapa con foto del entorno (11-12) */
+.lc-entorno { position: relative; overflow: hidden; display: block; }
+.lc-entorno img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lc-entorno .marca-entorno { position: absolute; left: 4px; bottom: 4px; top: auto; font-size: .55rem; padding: 1px 5px; }

@@ -541,10 +541,15 @@
   function media(p, capa) {
     var f = fotoDe(p);
     var tile = function () { return el("span", { clase: "lc-ico", style: "--c:" + color(capa) }, [CR.iconoNodo ? CR.iconoNodo(icoTipo(capa.clave, p.tipo), 24) : capa.icono]); };
+    // Sin foto propia: foto del entorno rotulada (misma regla que la ficha; restoranes y bencineras siguen con ícono). 11-12.
+    var ent = !f && CR.fotoEntorno ? CR.fotoEntorno(p, capa.clave) : null;
+    if (ent) f = ent.f;
     if (!f) return tile();
     var img = el("img", { clase: "lc-foto", src: f.url, alt: "", loading: "lazy", decoding: "async" });
-    img.onerror = function () { img.replaceWith(tile()); };
-    return img;
+    if (!ent) { img.onerror = function () { img.replaceWith(tile()); }; return img; }
+    var caja = el("span", { clase: "lc-foto lc-entorno", title: "Foto del entorno: " + ent.nombre }, [img, el("span", { clase: "marca-entorno", texto: "Entorno" })]);
+    img.className = ""; img.onerror = function () { caja.replaceWith(tile()); };
+    return caja;
   }
   function tarjetaLugar(p, enLista) {
     var capa = capaDe(p._capa), conv = convenioDe(p), d = textoDist(p);
