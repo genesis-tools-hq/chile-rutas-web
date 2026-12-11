@@ -42,10 +42,13 @@
     if (aad) alg.additionalData = new TextEncoder().encode(aad);
     return crypto.subtle.decrypt(alg, clave, datos);
   }
+  // true/false solo cuando el archivo de llaves se pudo leer. Si falla la red, RECHAZA (no responde «false»):
+  // un corte de señal nunca debe borrar el Pase del teléfono (bug del 11-12: el tester quedaba sin regiones).
   function verificarK(k) {
     return cargarLlaves().then(function (j) {
-      return descifrar(k, b64aBytes(j.verificador.n), b64aBytes(j.verificador.c), null);
-    }).then(function (txt) { return new TextDecoder().decode(txt) === "chile-rutas"; }).catch(function () { return false; });
+      return descifrar(k, b64aBytes(j.verificador.n), b64aBytes(j.verificador.c), null)
+        .then(function (txt) { return new TextDecoder().decode(txt) === "chile-rutas"; }, function () { return false; });
+    });
   }
   function obtenerK() {
     if (llaveK) return Promise.resolve(llaveK);
@@ -200,13 +203,13 @@
       el("h2", { id: "hoja-titulo", texto: "Pase Chile Rutas" }),
       el("p", { texto: "Ingresa el código de tu Pase para abrir las 16 regiones en este teléfono." }),
       form,
-      el("p", { clase: "nota", texto: "Sin cuentas ni contraseñas: el código se guarda solo en este teléfono." })
+      el("p", { clase: "nota", texto: "Sin cuentas ni contraseñas: el código se guarda solo en este teléfono. En iPhone, la app instalada en la pantalla de inicio no comparte datos con Safari: si activaste el Pase en Safari, ingresa el código aquí otra vez." })
     ] : [
       el("h2", { id: "hoja-titulo", texto: "Pase Chile Rutas" }),
       el("p", { texto: "Desbloquea las 16 regiones de Chile, con Mi ruta, fichas que se escuchan, uso sin conexión y descuentos en comercios de la red." }),
       el("p", { clase: "precio" }, [el("b", { texto: "$2.990 al año" }), " para los primeros 500 socios fundadores. Después, $7.990 al año."]),
       compra, form,
-      el("p", { clase: "nota", texto: "Sin cuentas ni contraseñas: el código se guarda solo en este teléfono." })
+      el("p", { clase: "nota", texto: "Sin cuentas ni contraseñas: el código se guarda solo en este teléfono. En iPhone, la app instalada en la pantalla de inicio no comparte datos con Safari: si activaste el Pase en Safari, ingresa el código aquí otra vez." })
     ];
     if (tienePase()) {
       nodos = [el("h2", { id: "hoja-titulo", texto: "Tu Pase está activo" }),
@@ -227,7 +230,9 @@
     desbloqueada: function () { return tienePase(); },
     tienePase: tienePase,
     pedirCodigo: pedirCodigo,
-    cargarCifrado: cargarCifrado
+    cargarCifrado: cargarCifrado,
+    // Para las pruebas: olvida lo leído en memoria (como al reabrir la app), sin tocar el Pase guardado.
+    _olvidarMemoria: function () { llaves = null; llaveK = null; }
   };
 
   // ---------- favoritos (solo en el dispositivo) ----------

@@ -143,7 +143,7 @@
     });
     if (!faltan.length) return;
     // Carga sin mover la vista del usuario.
-    Promise.all(faltan.map(function (s) { return CR.cargarRegion(s).catch(function () {}); })).then(function () {
+    Promise.all(faltan.map(function (s) { return (CR.cargarDatos || CR.cargarRegion)(s).catch(function () {}); })).then(function () {
       if (location.hash === "#ruta") pintar(document.getElementById("contenido-ruta"));
     });
   }

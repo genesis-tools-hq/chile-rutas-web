@@ -469,7 +469,8 @@
         hero.parentNode.insertBefore(div, hero.nextSibling);
       }
       document.addEventListener("cr:region", function () { pintarPortada(); });
-      var gratis = CR.indice && CR.indice.region_gratis;
+      // Abre con la última región elegida (si sigue abierta), no siempre con la gratis.
+      var gratis = CR.regionInicial ? CR.regionInicial() : (CR.indice && CR.indice.region_gratis);
       if (gratis && !CR.datos[gratis] && CR.cargarRegion) CR.cargarRegion(gratis).catch(function () {});
       else pintarPortada();
     }

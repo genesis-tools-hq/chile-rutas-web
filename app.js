@@ -707,13 +707,14 @@
   }
 
   var cargando = {};
-  CR.cargarRegion = function (slug) {
+  var CLAVE_REGION = "cr_region";  // última región elegida: se reabre al volver a la app
+  // Solo trae los datos de una región (y sus puntos al mapa) SIN cambiar la región elegida.
+  // Mi ruta, el planificador y el buscador usan esto; elegir región es solo CR.cargarRegion (pedido del 11-12:
+  // un tester quedaba «pegado» en Los Ríos porque cargar datos de otra región le cambiaba la elección).
+  CR.cargarDatos = function (slug) {
     var r = CR.region(slug);
     if (!r) return Promise.reject(new Error("Región desconocida: " + slug));
-    if (!CR.desbloqueada(slug)) { CR.vistaPrevia(r); return Promise.resolve(null); }
-    CR.regionActual = slug;
-    $("region-actual").textContent = r.nombre;
-    // Regiones pagadas: archivo cifrado que solo el módulo de acceso (parte 2) sabe abrir con la llave del Pase.
+    if (!CR.desbloqueada(slug)) return Promise.reject(new Error("Región con Pase: " + slug));
     function carga() {
       if (!r.cifrado) return cargarJSON("datos/" + r.archivo);
       return CR.acceso && CR.acceso.cargarCifrado ? CR.acceso.cargarCifrado(r) : Promise.reject(new Error("sin módulo de acceso"));
@@ -722,9 +723,21 @@
     var p = CR.datos[slug] ? Promise.resolve(CR.datos[slug]) : (cargando[slug] = cargando[slug] || carga().then(function (d) {
       if (!CR.datos[slug]) CR.datos[slug] = d; delete cargando[slug]; return CR.datos[slug];
     }, function (e) { delete cargando[slug]; throw e; }));
-    return p.then(function (d) {
-      crearMapa();
-      agregarRegionAlMapa(slug);
+    return p.then(function (d) { crearMapa(); agregarRegionAlMapa(slug); return d; });
+  };
+
+  var pedidoRegion = 0;
+  CR.cargarRegion = function (slug) {
+    var r = CR.region(slug);
+    if (!r) return Promise.reject(new Error("Región desconocida: " + slug));
+    if (!CR.desbloqueada(slug)) { CR.vistaPrevia(r); return Promise.resolve(null); }
+    var previa = CR.regionActual, yaEsta = !!CR.datos[slug], mio = ++pedidoRegion;
+    CR.regionActual = slug;
+    $("region-actual").textContent = yaEsta ? r.nombre : "Cargando " + r.nombre + "…";
+    return CR.cargarDatos(slug).then(function (d) {
+      if (mio !== pedidoRegion) return d;  // el usuario ya eligió otra región mientras esta cargaba
+      $("region-actual").textContent = r.nombre;
+      try { localStorage.setItem(CLAVE_REGION, slug); } catch (e) {}
       if (r.limites && r.limites.length === 4) {
         CR.ajustarVista = [[r.limites[0], r.limites[1]], [r.limites[2], r.limites[3]]];
         if (estaVisible("mapa")) { mapa.fitBounds(CR.ajustarVista, { padding: [20, 20] }); CR._vistaAjustada = true; }
@@ -733,9 +746,28 @@
       document.dispatchEvent(new CustomEvent("cr:region", { detail: { slug: slug } }));
       return d;
     }).catch(function (e) {
-      aviso("No pudimos cargar " + r.nombre + ". Revisa tu conexión e inténtalo de nuevo.");
+      if (mio === pedidoRegion) {
+        // No dejar el nombre de una región con el contenido de otra: se vuelve a la que estaba.
+        var vuelta = previa && CR.datos[previa] ? previa : null, rv = CR.region(vuelta || (CR.indice && CR.indice.region_gratis));
+        CR.regionActual = vuelta;
+        $("region-actual").textContent = rv ? rv.nombre : "Elegir región";
+        CR.abrirHoja([
+          el("h2", { id: "hoja-titulo", texto: "No pudimos abrir " + r.nombre }),
+          el("p", { texto: "Revisa tu conexión e inténtalo de nuevo. Mientras tanto sigues en " + (rv ? rv.nombre : "la región anterior") + "." }),
+          el("div", { clase: "acciones" }, [
+            el("button", { clase: "boton primario", type: "button", texto: "Reintentar", onclick: function () { CR.cerrarHoja(); CR.cargarRegion(slug); CR.irAInicio(); } }),
+            el("button", { clase: "boton secundario", type: "button", texto: "Cerrar", onclick: function () { CR.cerrarHoja(); } })
+          ])
+        ]);
+      }
       throw e;
     });
+  };
+  // Región con la que abre la app: la última elegida, si sigue abierta en este teléfono; si no, la gratis.
+  CR.regionInicial = function () {
+    var g = null;
+    try { g = localStorage.getItem(CLAVE_REGION); } catch (e) {}
+    return g && CR.region(g) && CR.desbloqueada(g) ? g : (CR.indice ? CR.indice.region_gratis : "los-rios");
   };
 
   CR.verEnMapa = function (p) {
@@ -1019,7 +1051,7 @@
       if (a.getAttribute("data-tab") === nombre) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     if (nombre === "mapa") {
-      var listo = CR.regionActual ? Promise.resolve() : CR.cargarRegion(CR.indice ? CR.indice.region_gratis : "los-rios");
+      var listo = CR.regionActual ? Promise.resolve() : CR.cargarRegion(CR.regionInicial());
       listo.then(function () {
         crearMapa();
         setTimeout(function () {
@@ -1067,6 +1099,9 @@
       CR.pintarRegiones();
       var gratis = CR.region(idx.region_gratis);
       if (gratis) $("region-actual").textContent = gratis.nombre;
+      // Reabrir la última región elegida (con Pase); si no carga, cargarRegion avisa y queda la gratis.
+      var inicial = CR.regionInicial();
+      if (inicial !== idx.region_gratis) CR.cargarRegion(inicial).catch(function () {});
       mostrarVista();
       document.dispatchEvent(new CustomEvent("cr:listo"));
     }).catch(function (e) {

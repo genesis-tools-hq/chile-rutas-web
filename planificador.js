@@ -349,12 +349,10 @@
     if (!abiertas.length) { resultado.textContent = ""; CR.avisoPase(); return; }
     resultado.textContent = "";
     resultado.appendChild(el("p", { clase: "nota", texto: "Armando tu itinerario…" }));
-    var previa = CR.regionActual;
-    var cargas = abiertas.map(function (s) { return CR.datos[s] ? Promise.resolve(CR.datos[s]) : CR.cargarRegion(s); });
+    // cargarDatos trae los datos sin cambiar la región que el usuario tiene elegida.
+    var cargas = abiertas.map(function (s) { return CR.datos[s] ? Promise.resolve(CR.datos[s]) : (CR.cargarDatos || CR.cargarRegion)(s); });
     Promise.all([datosViajes()].concat(cargas)).then(function (r) {
       var v = r[0], datos = r.slice(1).filter(Boolean);
-      // Volver a la región que el usuario tenía elegida (cargar otras no la cambia).
-      if (previa && CR.regionActual !== previa && CR.datos[previa]) CR.cargarRegion(previa);
       ultimo = armar(v, datos, { origen: pref.origen, dias: pref.dias, intereses: pref.intereses, semilla: semilla * 7919 + pref.dias });
       pintarPlan(resultado, ultimo, zona, faltan);
       resultado.scrollIntoView({ behavior: "smooth", block: "start" });
