@@ -55,7 +55,11 @@
     return fetch("datos/cr_viajes.json").then(function (r) { if (!r.ok) throw new Error("viajes"); return r.json(); }).then(function (v) {
       // Ciudades, pueblos y villas de OpenStreetMap: las bases del plan se arman en ellas. Si no cargan, se usa el armado antiguo.
       return fetch("datos/cr_localidades.json").then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
-        .then(function (l) { v.localidades = l && l.l ? l.l : []; viajes = v; return v; });
+        .then(function (l) {
+          v.localidades = l && l.l ? l.l : [];
+          // 13-12: comunas (Wikidata) para elegir origen y destino a nivel de comuna.
+          return fetch("datos/cr_comunas.json").then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+        }).then(function (c) { v.comunas = c && c.l ? c.l : []; COMUNAS = v.comunas; viajes = v; return v; });
     });
   }
 
@@ -74,7 +78,13 @@
   function fmtMin(m) { m = Math.round(m / 5) * 5; return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + m % 60 + " min" : ""); }
   function fmtKm(k) { return Math.round(k).toLocaleString("es-CL") + " km"; }
   function capaDe(clave) { return (CR.CAPAS || []).filter(function (c) { return c.clave === clave; })[0]; }
+  var COMUNAS = [];
+  function comunaDe(n) { var c = COMUNAS.filter(function (x) { return x[0] === n; })[0]; return c ? { n: c[0], lat: c[1], lon: c[2], region: c[3] } : null; }
   function zonaDe(k) {
+    if (/^c:/.test(k)) {
+      var co = comunaDe(k.slice(2));
+      if (co) return { k: k, n: co.n, r: [co.region], foco: co };
+    }
     var z = ZONAS.filter(function (x) { return x.k === k; })[0];
     if (z) return z;
     var r = CR.region(k);
@@ -144,10 +154,13 @@
   function armar(v, datos, opc) {
     var ints = {}; opc.intereses.forEach(function (i) { ints[i] = true; });
     if (!opc.intereses.length || (!ints.pesca && !ints.trekking && !ints.naturaleza && !ints.familiar)) ints.naturaleza = true;
-    var rnd = azar(opc.semilla), origen = v.ciudades.filter(function (c) { return c.n === opc.origen; })[0] || v.ciudades[0];
+    var rnd = azar(opc.semilla), origen = v.ciudades.filter(function (c) { return c.n === opc.origen; })[0]
+      || (function () { var c = (v.comunas || []).filter(function (x) { return x[0] === opc.origen; })[0]; return c ? { n: c[0], lat: c[1], lon: c[2] } : null; })() || v.ciudades[0];
     var dest = [], pesca = [], trek = [], camp = [], aloj = [], comida = [], benc = [];
+    // Destino comuna: el plan gira en torno a ella (radio según los días) y la primera base queda en la comuna.
+    var foco = opc.foco || null, radioFoco = opc.dias <= 3 ? 60 : opc.dias <= 7 ? 130 : 220;
     datos.forEach(function (d) {
-      (d.destinos || []).forEach(function (p) { if (conCoord(p)) dest.push({ p: p, s: puntaje(p, ints, rnd), capa: "destinos" }); });
+      (d.destinos || []).forEach(function (p) { if (conCoord(p) && (!foco || km(p, foco) <= radioFoco)) dest.push({ p: p, s: puntaje(p, ints, rnd), capa: "destinos" }); });
       (d.pesca || []).forEach(function (p) { if (conCoord(p) && !sinNombre(p)) pesca.push({ p: p, s: (tieneFoto(p) ? 3 : 0) + (/slipway/.test(p.tipo) ? -1 : 1) + rnd(), capa: "pesca" }); });
       (d.trekking || []).forEach(function (p) { if (conCoord(p) && !sinNombre(p)) trek.push({ p: p, s: ((p.detalle || {}).largo_km ? 2 : 0) + rnd(), capa: "trekking" }); });
       (d.camping || []).forEach(function (p) { if (conCoord(p) && !sinNombre(p)) camp.push(p); });
@@ -190,8 +203,15 @@
       }).filter(function (q) { return q.camas > 0; });
       if (!cand.length) return null;
       var n = opc.dias <= 3 ? 1 : Math.min(8, Math.round(opc.dias / 2.4)), elegidos = [], cubierto = {};
-      var minB = opc.dias <= 3 ? 1 : Math.min(n, Math.ceil((opc.dias - 2) / 3)); // bases mínimas para no pasar de ~3 días en una
       var id = function (x) { return x.p._id || x.p.nombre + "|" + x.p.lat; };
+      if (foco) {
+        var enComuna = cand.slice().sort(function (a, b) { return (km(a, foco) + (a.t === "v" ? 4 : 0)) - (km(b, foco) + (b.t === "v" ? 4 : 0)); })[0];
+        var fq = enComuna && km(enComuna, foco) <= 20 ? enComuna : { n: foco.n, lat: foco.lat, lon: foco.lon, t: "t", camas: 0 };
+        if (cand.indexOf(fq) < 0) cand.push(fq);
+        elegidos.push(fq);
+        cob.forEach(function (x) { if (km(x.p, fq) <= R) cubierto[id(x)] = true; });
+      }
+      var minB = opc.dias <= 3 ? 1 : Math.min(n, Math.ceil((opc.dias - 2) / 3)); // bases mínimas para no pasar de ~3 días en una
       while (elegidos.length < n) {
         var mejor = null;
         cand.forEach(function (q) {
@@ -559,6 +579,7 @@
   var resultado = null;
   function generar() {
     if (!resultado) return;
+    if (/^c:/.test(pref.zona) && !COMUNAS.length) { datosViajes().then(generar).catch(function () { CR.toast && CR.toast("No pudimos cargar las comunas."); }); return; }
     var zona = zonaDe(pref.zona), abiertas = zona.r.filter(function (s) { return CR.desbloqueada(s); }), faltan = zona.r.filter(function (s) { return !CR.desbloqueada(s); });
     if (!abiertas.length) { resultado.textContent = ""; CR.avisoPase(); return; }
     resultado.textContent = "";
@@ -567,7 +588,7 @@
     var cargas = abiertas.map(function (s) { return CR.datos[s] ? Promise.resolve(CR.datos[s]) : (CR.cargarDatos || CR.cargarRegion)(s); });
     Promise.all([datosViajes()].concat(cargas)).then(function (r) {
       var v = r[0], datos = r.slice(1).filter(Boolean);
-      ultimo = armar(v, datos, { origen: pref.origen, dias: pref.dias, intereses: pref.intereses, medio: pref.medio, semilla: semilla * 7919 + pref.dias });
+      ultimo = armar(v, datos, { origen: pref.origen, dias: pref.dias, intereses: pref.intereses, medio: pref.medio, foco: zona.foco || null, semilla: semilla * 7919 + pref.dias });
       pintarPlan(resultado, ultimo, zona, faltan);
       resultado.scrollIntoView({ behavior: "smooth", block: "start" });
     }).catch(function () { resultado.textContent = ""; resultado.appendChild(el("p", { clase: "nota", texto: "No pudimos cargar los datos. Revisa tu conexión e inténtalo de nuevo." })); });
@@ -585,8 +606,23 @@
     var sO = el("select", { id: "plan-origen", "aria-label": "Desde dónde sales" });
     var sZ = el("select", { id: "plan-zona", "aria-label": "Hacia dónde quieres viajar" });
     datosViajes().then(function (v) {
+      var gc = el("optgroup", { label: "Ciudades principales" }), esCiudad = {};
       v.ciudades.map(function (c) { return c.n; }).sort(function (a, b) { return a.localeCompare(b, "es"); }).forEach(function (n) {
-        var o = el("option", { value: n, texto: n }); if (n === pref.origen) o.selected = true; sO.appendChild(o);
+        esCiudad[n] = true;
+        var o = el("option", { value: n, texto: n }); if (n === pref.origen) o.selected = true; gc.appendChild(o);
+      });
+      sO.appendChild(gc);
+      // Comunas por región: en el origen solo las que no están ya como ciudad; en el destino, todas.
+      (CR.regiones || []).forEach(function (r) {
+        var lista = (v.comunas || []).filter(function (c) { return c[3] === r.slug; }).sort(function (a, b) { return a[0].localeCompare(b[0], "es"); });
+        if (!lista.length) return;
+        var go = el("optgroup", { label: "Comunas · " + r.nombre }), gd = el("optgroup", { label: "Comunas · " + r.nombre + (CR.desbloqueada(r.slug) ? "" : " (con Pase)") });
+        lista.forEach(function (c) {
+          if (!esCiudad[c[0]]) { var o = el("option", { value: c[0], texto: c[0] }); if (c[0] === pref.origen) o.selected = true; go.appendChild(o); }
+          var d = el("option", { value: "c:" + c[0], texto: c[0] }); if ("c:" + c[0] === pref.zona) d.selected = true; gd.appendChild(d);
+        });
+        if (go.children.length) sO.appendChild(go);
+        sZ.appendChild(gd);
       });
     }).catch(function () { sO.appendChild(el("option", { value: "Santiago", texto: "Santiago" })); });
     var gz = el("optgroup", { label: "Zonas" }), gr = el("optgroup", { label: "Una región" });
