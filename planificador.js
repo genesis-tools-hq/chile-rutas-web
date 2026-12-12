@@ -52,7 +52,11 @@
   var viajes = null;
   function datosViajes() {
     if (viajes) return Promise.resolve(viajes);
-    return fetch("datos/cr_viajes.json").then(function (r) { if (!r.ok) throw new Error("viajes"); return r.json(); }).then(function (v) { viajes = v; return v; });
+    return fetch("datos/cr_viajes.json").then(function (r) { if (!r.ok) throw new Error("viajes"); return r.json(); }).then(function (v) {
+      // Ciudades, pueblos y villas de OpenStreetMap: las bases del plan se arman en ellas. Si no cargan, se usa el armado antiguo.
+      return fetch("datos/cr_localidades.json").then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        .then(function (l) { v.localidades = l && l.l ? l.l : []; viajes = v; return v; });
+    });
   }
 
   // ---------- utilidades ----------
@@ -108,15 +112,29 @@
     v.ciudades.forEach(function (c) { var d = km(p, c); if (!m || d < m.d) m = { c: c, d: d }; });
     return m;
   }
+  function ciudadesCercanas(v, p, n) {
+    return v.ciudades.map(function (c) { return { c: c, d: km(p, c) }; }).sort(function (a, b) { return a.d - b.d; }).slice(0, n);
+  }
   function tramo(v, desde, hasta) {
-    // Por camino entre ciudades de cr_viajes (OSRM) + acercamiento estimado; si no hay ciudades, línea recta × 1,35 a 60 km/h.
-    var a = ciudadCercana(v, desde), b = ciudadCercana(v, hasta);
-    if (a && b && a.c.n !== b.c.n) {
-      var r = CR.calcularViaje(v, a.c.n, b.c.n, { rend: 12, precio: 0, ida: false });
-      if (r) { var extra = (a.d + b.d) * 1.35; return { km: r.km + extra, min: r.min + extra / 50 * 60, real: true, peajes: r.peajes, plazas: r.plazas.length }; }
-    }
-    var k = km(desde, hasta) * 1.35;
-    return { km: k, min: k / 60 * 60, real: false, peajes: 0, plazas: 0 };
+    // Por camino entre ciudades de cr_viajes (OSRM) + acercamiento estimado; se prueban las dos ciudades más cercanas de
+    // cada punta y se queda el camino más corto (12-12: antes un pueblo podía quedar «colgado» de la ciudad equivocada,
+    // p. ej. Puerto Ingeniero Ibáñez de Chile Chico, y el tramo salía 300 km más largo). Si ambas puntas comparten
+    // ciudad o están cerca, línea recta × 1,35 a 50 km/h.
+    var mejor = null, directo = km(desde, hasta);
+    ciudadesCercanas(v, desde, 2).forEach(function (a) {
+      ciudadesCercanas(v, hasta, 2).forEach(function (b) {
+        if (a.c.n === b.c.n) return;
+        var r = CR.calcularViaje(v, a.c.n, b.c.n, { rend: 12, precio: 0, ida: false });
+        if (!r) return;
+        var extra = (a.d + b.d) * 1.35, t = { km: r.km + extra, min: r.min + extra / 50 * 60, real: true, peajes: r.peajes, plazas: r.plazas.length };
+        if (!mejor || t.km < mejor.km) mejor = t;
+      });
+    });
+    var k = directo * 1.35, recta = { km: k, min: k / 50 * 60, real: false, peajes: 0, plazas: 0 };
+    if (!mejor) return recta;
+    var cerca = ciudadesCercanas(v, desde, 1)[0], cerca2 = ciudadesCercanas(v, hasta, 1)[0];
+    if ((cerca && cerca2 && cerca.c.n === cerca2.c.n) || directo < 60) return recta.km < mejor.km ? recta : mejor;
+    return mejor;
   }
   function nombreBase(p) {
     var e = CR.llegar && CR.llegar.estimacion ? CR.llegar.estimacion(p) : null;
@@ -141,8 +159,14 @@
     var pool = dest.slice(0, Math.max(40, opc.dias * 6)).filter(function (x) { return x.s > 2; });
     if (!pool.length) return null;
 
-    // Bases: grupos de atractivos a menos de 45 km, sembrados por puntaje y separados al menos 70 km.
-    var nBases = opc.dias <= 3 ? 1 : opc.dias <= 7 ? 2 : 4, bases = [], usados = {};
+    // Bases en ciudades y pueblos reales (12-12): se eligen uno a uno los que suman más atractivos todavía no cubiertos
+    // (a menos de 45 km), con un plus por ser ciudad o pueblo con alojamiento. Así el plan recorre la zona completa y
+    // no se queda varios días en un mismo punto. Sin localidades cargadas, se usa el armado antiguo por grupos.
+    var bases = [], usados = {}, R = 45, nBases;
+    var locs = basesEnLocalidades();
+    if (locs) bases = locs;
+    else {
+    nBases = opc.dias <= 3 ? 1 : opc.dias <= 7 ? 2 : 4;
     pool.forEach(function (sem) {
       if (bases.length >= nBases || usados[sem.p._id || sem.p.nombre]) return;
       if (bases.some(function (b) { return km(b.centro, sem.p) < 70; })) return;
@@ -151,6 +175,53 @@
       var lat = 0, lon = 0; miembros.forEach(function (x) { lat += x.p.lat; lon += x.p.lon; });
       bases.push({ centro: { lat: lat / miembros.length, lon: lon / miembros.length }, miembros: miembros, peso: miembros.reduce(function (s, x) { return s + x.s; }, 0) });
     });
+    }
+    function basesEnLocalidades() {
+      if (!(v.localidades || []).length) return null;
+      var cob = dest.filter(function (x) { return x.s > 2; }).slice(0, Math.max(80, opc.dias * 12));
+      if (!cob.length) return null;
+      var la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+      cob.forEach(function (x) { la0 = Math.min(la0, x.p.lat); la1 = Math.max(la1, x.p.lat); lo0 = Math.min(lo0, x.p.lon); lo1 = Math.max(lo1, x.p.lon); });
+      var camas = aloj.concat(camp), IMP = { c: 7, t: 4, v: 1 };
+      var cand = v.localidades.filter(function (l) { return l[1] > la0 - 0.4 && l[1] < la1 + 0.4 && l[2] > lo0 - 0.5 && l[2] < lo1 + 0.5; }).map(function (l) {
+        var q = { n: l[0], lat: l[1], lon: l[2], t: l[3], pob: l[4] || 0 };
+        q.camas = camas.filter(function (p) { return Math.abs(p.lat - q.lat) < 0.12 && km(p, q) <= 12; }).length;
+        return q;
+      }).filter(function (q) { return q.camas > 0; });
+      if (!cand.length) return null;
+      var n = opc.dias <= 3 ? 1 : Math.min(8, Math.round(opc.dias / 2.4)), elegidos = [], cubierto = {};
+      var minB = opc.dias <= 3 ? 1 : Math.min(n, Math.ceil((opc.dias - 2) / 3)); // bases mínimas para no pasar de ~3 días en una
+      var id = function (x) { return x.p._id || x.p.nombre + "|" + x.p.lat; };
+      while (elegidos.length < n) {
+        var mejor = null;
+        cand.forEach(function (q) {
+          if (elegidos.indexOf(q) >= 0 || elegidos.some(function (e) { return km(e, q) < 35; })) return;
+          var g = 0;
+          cob.forEach(function (x) { if (!cubierto[id(x)]) { var d = km(x.p, q); if (d <= R) g += x.s * (1 - d / (R * 1.6)); } });
+          if (elegidos.length >= minB && g < 12) return; // una base nueva tiene que sumar atractivos que todavía no estén cubiertos
+          g += (IMP[q.t] || 0) * (opc.dias > 3 ? 1 : 0.5) + Math.min(3, Math.log(1 + q.camas));
+          if (elegidos.length) { var lejos = Math.min.apply(null, elegidos.map(function (e) { return km(e, q); })); g -= Math.max(0, lejos - 220) / 15; }
+          if (!mejor || g > mejor.g) mejor = { q: q, g: g };
+        });
+        if (!mejor || (elegidos.length >= minB && mejor.g < 4)) break;
+        // Si ganó una villa con una ciudad o pueblo grande a menos de 20 km, se duerme en la ciudad (más servicios).
+        if (mejor.q.t === "v") {
+          var grande = cand.filter(function (q) { return q.t !== "v" && elegidos.indexOf(q) < 0 && km(q, mejor.q) <= 20 && !elegidos.some(function (e) { return km(e, q) < 35; }); })
+            .sort(function (a, b) { return km(a, mejor.q) - km(b, mejor.q); })[0];
+          if (grande) mejor.q = grande;
+        }
+        elegidos.push(mejor.q);
+        cob.forEach(function (x) { if (km(x.p, mejor.q) <= R) cubierto[id(x)] = true; });
+      }
+      // Cada atractivo queda en la base más cercana (si está a menos de 60 km).
+      var bs = elegidos.map(function (q) { return { centro: { lat: q.lat, lon: q.lon }, loc: q, miembros: [], peso: (IMP[q.t] || 0) / 2 + 1 }; });
+      dest.slice(0, Math.max(120, opc.dias * 15)).filter(function (x) { return x.s > 2; }).forEach(function (x) {
+        var m = null; bs.forEach(function (b) { var d = km(x.p, b.centro); if (d <= 60 && (!m || d < m.d)) m = { b: b, d: d }; });
+        if (m) { m.b.miembros.push(x); m.b.peso += x.s * (m.d <= R ? 1 : 0.4); }
+      });
+      bs.forEach(function (b) { b.miembros.sort(function (a, c) { return (c.s - km(c.p, b.centro) / 20) - (a.s - km(a.p, b.centro) / 20); }); });
+      return bs;
+    }
     // Orden de recorrido: el vecino más cercano partiendo del origen.
     // En avión: vuelo al aeropuerto con más atractivos cerca, auto arrendado ahí, y el recorrido parte y termina en él.
     var vuelo = null, avisoMedio = "";
@@ -175,7 +246,7 @@
     }
     // En avión se vuelve al mismo aeropuerto: se elige el circuito más corto (hasta 5 bases, todas las combinaciones),
     // para que el último día no termine lejos del vuelo de regreso.
-    if (vuelo && orden.length > 2 && orden.length <= 5) {
+    if (orden.length > 2 && orden.length <= 7) {
       var mejor = null;
       (function perm(hecho, quedan) {
         if (!quedan.length) {
@@ -190,14 +261,57 @@
     }
     // Mismo circuito en el otro sentido: mejor manejar lejos el día de llegada que el día del vuelo de regreso.
     if (vuelo && orden.length > 1 && km(orden[orden.length - 1].centro, inicio) > km(orden[0].centro, inicio)) orden.reverse();
-    orden.forEach(function (b) { b.nombre = nombreBase(b.miembros[0].p); });
+    orden.forEach(function (b) { b.nombre = b.loc ? b.loc.n : nombreBase(b.miembros[0].p); });
 
     var ida = tramo(v, inicio, orden[0].centro), vuelta = tramo(v, orden[orden.length - 1].centro, inicio);
     var largaIda = ida.min > 300, largaVuelta = vuelta.min > 300 && opc.dias > 3;
-    var diasActividad = Math.max(1, opc.dias - (largaIda ? 1 : 0) - (largaVuelta ? 1 : 0));
+    // 12-12: en auto, un traslado de más de 11 h se reparte en varios días con noche en ciudades del camino troncal.
+    function etapas(desde, hasta, t) {
+      var nE = Math.ceil(t.min / 600); if (nE <= 1) return null;
+      var tronco = v.ciudades.filter(function (c) { return c.n !== desde.n && c.n !== hasta.n; }), lista = [], prev = desde;
+      for (var k = 1; k < nE; k++) {
+        var meta = t.min * k / nE, m = null;
+        tronco.forEach(function (c) {
+          if (lista.some(function (e) { return e.hasta.n === c.n; })) return;
+          var a = tramo(v, desde, c), b = tramo(v, c, hasta);
+          if (a.min + b.min > t.min * 1.08 || a.min <= (lista.length ? tramo(v, desde, prev).min : 0)) return;
+          var dif = Math.abs(a.min - meta); if (!m || dif < m.dif) m = { c: c, dif: dif };
+        });
+        if (!m) break;
+        lista.push({ desde: prev, hasta: m.c }); prev = m.c;
+      }
+      lista.push({ desde: prev, hasta: hasta });
+      return lista.map(function (e) { return { desde: e.desde, hasta: e.hasta, t: tramo(v, e.desde, e.hasta) }; });
+    }
+    var ultB = orden[orden.length - 1];
+    var etIda = !vuelo && largaIda ? etapas(origen, { n: orden[0].nombre, lat: orden[0].centro.lat, lon: orden[0].centro.lon }, ida) : null;
+    var etVta = !vuelo && largaVuelta ? etapas({ n: ultB.nombre, lat: ultB.centro.lat, lon: ultB.centro.lon }, origen, vuelta) : null;
+    var diasTraslado = (largaIda ? (etIda ? etIda.length : 1) : 0) + (largaVuelta ? (etVta ? etVta.length : 1) : 0);
+    if ((etIda || etVta) && !avisoMedio && aeropuertoCerca(origen, 90))
+      avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
+    // Si en auto más de la mitad del viaje es manejar, se propone avión + auto arrendado (avisando el cambio).
+    if ((etIda || etVta) && diasTraslado > opc.dias / 2 && !opc._sinAvion) {
+      var alt = armar(v, datos, Object.assign({}, opc, { medio: "avion", _sinAvion: true }));
+      if (alt && alt.vuelo) {
+        alt.avisoMedio = "En " + opc.dias + " días en auto desde " + origen.n + " pasarías " + diasTraslado + " manejando de ida y vuelta: te proponemos ir en avión y arrendar un auto allá. Si prefieres el auto, elige más días.";
+        alt.cambioMedio = true;
+        return alt;
+      }
+    }
+    if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
+    var diasActividad = Math.max(1, opc.dias - diasTraslado);
     // Reparto de días por base, proporcional a su peso (mínimo uno).
     var pesoT = orden.reduce(function (s, b) { return s + b.peso; }, 0);
-    orden.forEach(function (b) { b.dias = Math.max(1, Math.round(diasActividad * b.peso / pesoT)); });
+    if (orden[0].loc) {
+      // Con bases en pueblos: un día cada una y el resto donde hay más para ver, sin pasar de 3 por base si se puede.
+      // Sobran bases: se quitan las de menos peso, sin tocar la primera ni la última (los traslados ya se calcularon con ellas).
+      while (orden.length > diasActividad) { var menos = (orden.length > 2 ? orden.slice(1, -1) : orden.slice(1)).sort(function (a, b) { return a.peso - b.peso; })[0]; orden.splice(orden.indexOf(menos), 1); }
+      orden.forEach(function (b) { b.dias = 1; });
+      for (var dd = orden.length; dd < diasActividad; dd++) {
+        var libres = orden.filter(function (b) { return b.dias < 3; });
+        (libres.length ? libres : orden.slice()).sort(function (a, b) { return b.peso / b.dias - a.peso / a.dias; })[0].dias++;
+      }
+    } else orden.forEach(function (b) { b.dias = Math.max(1, Math.round(diasActividad * b.peso / pesoT)); });
     var suma = function () { return orden.reduce(function (s, b) { return s + b.dias; }, 0); };
     while (suma() > diasActividad) { var mx = orden.slice().sort(function (a, b) { return b.dias - a.dias; })[0]; if (mx.dias <= 1) break; mx.dias--; }
     while (suma() < diasActividad) orden.slice().sort(function (a, b) { return b.peso / b.dias - a.peso / a.dias; })[0].dias++;
@@ -235,14 +349,22 @@
         return c && c.descuento > 0 && typeof c.lat === "number" && puntos.some(function (q) { return km(q, c) <= 12; });
       });
     }
-    var dias = [], ya = {}, totalKm = ida.km + vuelta.km, peajes = (ida.peajes || 0) + (vuelta.peajes || 0), n = 1;
-    if (largaIda) dias.push({ n: n++, titulo: (vuelo ? "Vuelo y traslado a " : "Viaje a ") + orden[0].nombre, vuelo: vuelo ? { desde: vuelo.desde, hasta: vuelo.hasta, ida: true } : null,
+    var sumaT = function (l, k) { return l.reduce(function (s, e) { return s + (e.t[k] || 0); }, 0); };
+    var dias = [], ya = {}, n = 1;
+    var totalKm = (etIda ? sumaT(etIda, "km") : ida.km) + (etVta ? sumaT(etVta, "km") : vuelta.km);
+    var peajes = (etIda ? sumaT(etIda, "peajes") : ida.peajes || 0) + (etVta ? sumaT(etVta, "peajes") : vuelta.peajes || 0);
+    if (etIda) etIda.forEach(function (e, i) {
+      var fin = i === etIda.length - 1;
+      dias.push({ n: n++, titulo: "Viaje a " + e.hasta.n, tramo: { desde: e.desde.n, hasta: e.hasta.n, t: e.t }, paradas: [],
+        noche: fin ? dormir(orden[0].centro) : null, nocheEn: fin ? null : e.hasta.n, bencina: fin ? bencina(orden[0].centro) : null });
+    });
+    else if (largaIda) dias.push({ n: n++, titulo: (vuelo ? "Vuelo y traslado a " : "Viaje a ") + orden[0].nombre, vuelo: vuelo ? { desde: vuelo.desde, hasta: vuelo.hasta, ida: true } : null,
       tramo: { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: orden[0].nombre, t: ida }, paradas: [], noche: dormir(orden[0].centro), bencina: bencina(orden[0].centro) });
     orden.forEach(function (b, bi) {
       var noche = dormir(b.centro);
       for (var i = 0; i < b.dias; i++) {
         var dia = { n: n++, titulo: b.nombre + " y alrededores", paradas: [], noche: noche, mismaBase: i > 0 || (bi === 0 && largaIda) };
-        if (i === 0 && bi === 0 && !largaIda) {
+        if (i === 0 && bi === 0 && !largaIda && (vuelo || ida.km >= 5)) {
           dia.tramo = { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: b.nombre, t: ida };
           if (vuelo) { dia.vuelo = { desde: vuelo.desde, hasta: vuelo.hasta, ida: true }; dia.titulo = "Llegada en avión · " + dia.titulo; }
         }
@@ -271,8 +393,12 @@
     });
     var hastaFin = vuelo ? nombreAerop(vuelo.hasta) : origen.n;
     var vueloVuelta = vuelo ? { desde: vuelo.hasta, hasta: vuelo.desde, ida: false } : null;
-    if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
-    else if (dias.length) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
+    if (etVta) etVta.forEach(function (e, i) {
+      var fin = i === etVta.length - 1;
+      dias.push({ n: n++, titulo: fin ? "Regreso a " + origen.n : "Viaje a " + e.hasta.n, tramo: { desde: e.desde.n, hasta: e.hasta.n, t: e.t }, paradas: [], nocheEn: fin ? null : e.hasta.n });
+    });
+    else if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
+    else if (dias.length && (vuelo || vuelta.km >= 5)) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
     var conDesc = {}; dias.forEach(function (d) { (d.descuentos || []).forEach(function (c) { conDesc[c.nombre] = c; }); });
     return { dias: dias, bases: orden, totalKm: totalKm, peajes: peajes, noches: Math.max(0, dias.length - 1), descuentos: Object.keys(conDesc).map(function (k) { return conDesc[k]; }), origen: origen, ints: ints, vuelo: vuelo, avisoMedio: avisoMedio, pescaReglas: datos.some(function (d) { return (d.pesca_reglas || []).length; }) };
   }
@@ -338,6 +464,7 @@
       d.paradas.forEach(function (x) { hijos.push(filaParada(x, x.capa === "pesca" ? "Pesca" : x.capa === "trekking" ? "Sendero" : null)); });
       if (d.comida) hijos.push(filaParada({ p: d.comida, capa: "comida" }, "Para comer"));
       if (d.libre) hijos.push(el("p", { clase: "nota", texto: "Día libre: descansa o vuelve a tu lugar favorito de la zona." }));
+      if (d.nocheEn) hijos.push(el("p", { clase: "plan-noche-t", texto: "Noche en " + d.nocheEn }));
       if (d.noche && d.noche.lista.length && d.mismaBase) hijos.push(el("p", { clase: "plan-noche-t", texto: "Noche en la misma base" }));
       else if (d.noche && d.noche.lista.length) {
         var nn = d.noche, VISIBLES = 3;
