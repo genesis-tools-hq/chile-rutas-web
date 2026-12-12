@@ -188,6 +188,8 @@
       })([], orden);
       orden = mejor.o;
     }
+    // Mismo circuito en el otro sentido: mejor manejar lejos el día de llegada que el día del vuelo de regreso.
+    if (vuelo && orden.length > 1 && km(orden[orden.length - 1].centro, inicio) > km(orden[0].centro, inicio)) orden.reverse();
     orden.forEach(function (b) { b.nombre = nombreBase(b.miembros[0].p); });
 
     var ida = tramo(v, inicio, orden[0].centro), vuelta = tramo(v, orden[orden.length - 1].centro, inicio);
