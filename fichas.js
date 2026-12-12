@@ -568,6 +568,8 @@
       pintarControles("parado");
     }
 
+    var av7 = CR.bloqueAvisoRuta7 ? CR.bloqueAvisoRuta7(p) : null;  // obras/cortes de la Carretera Austral cerca
+    if (av7) nodos.splice(3, 0, av7);
     var cta = botonesDirectos(p, det);
     if (cta) nodos.splice(3, 0, cta); // justo bajo el título: WhatsApp, Llamar, Cómo llegar
     var conv = CR.convenio ? CR.convenio(p) : null;

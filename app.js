@@ -334,6 +334,7 @@
     CAPAS.forEach(function (c) { CR.capas[c.clave] = grupo; });  // compatibilidad con módulos que usan CR.capas[clave]
     crearInterfaz();
     pintarChips();
+    cargarRuta7();
     return mapa;
   }
   function zoomClase() {
@@ -860,6 +861,8 @@
     ]);
     tarjeta.appendChild(cab);
     if (conv) tarjeta.appendChild(el("div", { clase: "tm-conv" }, [el("b", { texto: "Socio Chile Rutas · " + conv.descuento + "% de descuento" }), conv.detalle ? el("span", { texto: conv.detalle }) : null]));
+    var av7 = CR.bloqueAvisoRuta7 ? CR.bloqueAvisoRuta7(p) : null;
+    if (av7) tarjeta.appendChild(av7);
     // Distancias: en línea recta (calculada en el teléfono) y por carretera (la calcula Google Maps).
     var dd = el("div", { clase: "tm-distancias" });
     if (dist != null) dd.appendChild(el("span", { clase: "tm-dist" }, [el("b", { texto: fmtKm(dist) }), " de ti en línea recta"]));
@@ -969,6 +972,185 @@
       : "No pudimos obtener tu ubicación. Revisa que el GPS esté activo.");
   }
   // Si estás en otra región abierta, ofrecemos cambiarla (nunca se cambia sola).
+
+  // ---------- Carretera Austral: obras y cortes por pavimentación (11-12) ----------
+  // Datos: planilla de faenas de Vialidad publicada por Sernatur Aysén (datos/cr_ruta7.json, la arma
+  // taller/chile_rutas_ruta7.py). Rojo = corte total con horario; ámbar = tránsito diferido (esperas con bandereros).
+  var r7 = { datos: null, capa: null, boton: null, prom: null, reloj: null };
+  var DIAS7 = { lun: "lunes", mar: "martes", mie: "miércoles", jue: "jueves", vie: "viernes", sab: "sábado", dom: "domingo" };
+  function ahoraAysen() {
+    var f, o = {}, d = CR._ahora ? CR._ahora() : new Date();
+    try { f = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Coyhaique", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false }); }
+    catch (e) { f = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false }); }
+    f.formatToParts(d).forEach(function (x) { o[x.type] = x.value; });
+    return { fecha: o.year + "-" + o.month + "-" + o.day, min: (+o.hour % 24) * 60 + (+o.minute),
+      dia: { Mon: "lun", Tue: "mar", Wed: "mie", Thu: "jue", Fri: "vie", Sat: "sab", Sun: "dom" }[o.weekday] };
+  }
+  function minDe(h) { var m = /^(\d{1,2}):(\d{2})/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : null; }
+  function todoElDia(r) { return r.inicio === "00:00" && /^23:5/.test(r.fin || ""); }
+  function textoDias(ds) {
+    var k = (ds || []).join(",");
+    if (k === "lun,mar,mie,jue,vie,sab,dom") return "todos los días";
+    if (k === "lun,mar,mie,jue,vie") return "lunes a viernes";
+    var n = (ds || []).map(function (d) { return DIAS7[d] || d; });
+    return n.length > 1 ? n.slice(0, -1).join(", ") + " y " + n[n.length - 1] : (n[0] || "");
+  }
+  function fechaCorta(f) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : (f || ""); }
+  function horasTxt(min) { return min >= 60 ? (min % 60 ? Math.floor(min / 60) + " h " + (min % 60) + " min" : (min / 60) + (min === 60 ? " hora" : " horas")) : min + " min"; }
+  // Estado de una restricción ahora: activa, más tarde hoy, o no aplica hoy.
+  function estadoR(r, a) {
+    if ((r.desde && a.fecha < r.desde) || (r.hasta && a.fecha > r.hasta)) return null;
+    var i = minDe(r.inicio), f = minDe(r.fin);
+    if (i == null || f == null) return null;
+    var hoy = r.dias.indexOf(a.dia) >= 0;
+    if (i <= f) return hoy ? (a.min >= i && a.min <= f ? "ahora" : a.min < i ? "luego" : "paso") : "otro";
+    // cruza medianoche (p. ej. 18:01–07:59): vale si hoy aplica y estamos fuera de la ventana diurna
+    return hoy && (a.min >= i || a.min <= f) ? "ahora" : hoy ? "luego" : "otro";
+  }
+  function estadoObra(o, a) {
+    a = a || ahoraAysen();
+    var res = { nivel: "obra", txt: "En obras · sin restricciones a esta hora", corte: null };
+    var cortes = o.restricciones.filter(function (r) { return r.tipo === "corte"; }), difs = o.restricciones.filter(function (r) { return r.tipo !== "corte"; });
+    for (var i = 0; i < cortes.length; i++) {
+      var e = estadoR(cortes[i], a);
+      if (e === "ahora") return { nivel: "corte", txt: "Cortado ahora · reabre a las " + cortes[i].fin, corte: cortes[i] };
+      if (e === "luego" && res.nivel !== "corte-hoy") res = { nivel: "corte-hoy", txt: "Hoy corte total de " + cortes[i].inicio + " a " + cortes[i].fin, corte: cortes[i] };
+    }
+    if (res.nivel === "corte-hoy") return res;
+    for (var j = 0; j < difs.length; j++) {
+      if (estadoR(difs[j], a) === "ahora") return { nivel: "diferido", txt: "Tránsito con esperas ahora · hasta " + horasTxt(difs[j].espera || 0), corte: null };
+    }
+    if (cortes.some(function (r) { return estadoR(r, a) !== null; })) res = { nivel: "corte-otro", txt: "Corte total " + textoDias(cortes[0].dias) + " de " + cortes[0].inicio + " a " + cortes[0].fin, corte: cortes[0] };
+    return res;
+  }
+  CR.estadoObraRuta7 = estadoObra;
+  var COLOR7 = { corte: "#C62828", "corte-hoy": "#C62828", "corte-otro": "#E65100", diferido: "#F59E0B", obra: "#6B7280" };
+  function textoRestriccion(r) {
+    var h = todoElDia(r) ? "todo el día" : "de " + r.inicio + " a " + r.fin;
+    var t = (r.tipo === "corte" ? "Corte total" : "Tránsito diferido (esperas con bandereros)") + " · " + textoDias(r.dias) + ", " + h;
+    if (r.espera) t += " · espera de hasta " + horasTxt(r.espera);
+    if (r.tipo === "corte" && r.llegar_antes) t += " · para pasar, llega antes de las " + r.llegar_antes;
+    if (r.hasta) t += " · hasta el " + fechaCorta(r.hasta);
+    return t;
+  }
+  function abrirObra(o) {
+    var d = r7.datos, e = estadoObra(o);
+    var nodos = [
+      el("p", { clase: "ficha-tipo", texto: "Carretera Austral · Ruta 7" }),
+      el("h2", { id: "hoja-titulo", texto: "⚠️ " + (o.tramo || o.nombre) }),
+      el("p", { clase: "r7-estado r7-" + e.nivel, texto: e.txt }),
+      el("ul", { clase: "r7-lista" }, o.restricciones.map(function (r) { return el("li", { clase: r.tipo === "corte" ? "r7-corte" : "r7-dif", texto: textoRestriccion(r) }); })),
+      el("p", { clase: "nota", texto: "Obra: " + o.nombre + (o.obra ? " (" + o.obra.toLowerCase() + ")" : "") + (o.termino ? " · término previsto: " + fechaCorta(o.termino).slice(3) : "") }),
+      el("p", { clase: "nota", texto: d.fuente + ". " + d.nota }),
+      el("div", { clase: "acciones" }, [
+        el("a", { clase: "boton primario", href: d.url_oficial, target: "_blank", rel: "noopener", texto: "Ver estado oficial de la ruta ↗" }),
+        el("button", { clase: "boton secundario", type: "button", texto: "Todos los cortes", onclick: listaObras })
+      ])
+    ];
+    CR.abrirHoja(nodos);
+  }
+  function listaObras() {
+    var d = r7.datos, a = ahoraAysen();
+    var items = d.obras.map(function (o) { return { o: o, e: estadoObra(o, a) }; });
+    var orden = { corte: 0, "corte-hoy": 1, "corte-otro": 2, diferido: 3, obra: 4 };
+    var cortes = items.filter(function (x) { return x.o.restricciones.some(function (r) { return r.tipo === "corte"; }); }).length;
+    CR.abrirHoja([
+      el("h2", { id: "hoja-titulo", texto: "Obras en la Carretera Austral" }),
+      el("p", { clase: "sub", texto: d.obras.length + " tramos en obras en Aysén, " + cortes + " con corte total por horario. De norte a sur; toca uno para verlo en el mapa." }),
+      el("div", { clase: "r7-items" }, items.map(function (x) {
+        return el("button", { clase: "r7-item", type: "button", onclick: function () { CR.cerrarHoja(); verObra(x.o); } }, [
+          el("span", { clase: "r7-punto", style: "background:" + COLOR7[x.e.nivel] }),
+          el("span", { clase: "r7-txt" }, [el("b", { texto: x.o.tramo }), el("small", { texto: x.e.txt })])
+        ]);
+      })),
+      el("p", { clase: "nota", texto: d.fuente + ". " + d.nota }),
+      el("a", { clase: "boton primario", href: d.url_oficial, target: "_blank", rel: "noopener", texto: "Ver estado oficial de la ruta ↗" })
+    ]);
+  }
+  function verObra(o) {
+    if (!mapa) return;
+    if (!estaVisible("mapa")) location.hash = "#mapa";
+    var b = o.linea && o.linea.length > 1 ? L.latLngBounds(o.linea) : L.latLngBounds([o.punto, o.punto]);
+    mapa.fitBounds(b, { padding: [40, 40], maxZoom: 12 });
+    setTimeout(function () { abrirObra(o); }, 450);
+  }
+  CR.ruta7 = { datos: function () { return r7.datos; }, lista: function () { cargarRuta7().then(function () { if (r7.datos) listaObras(); }); }, ver: verObra };
+  function pintarRuta7() {
+    if (!mapa || !r7.datos) return;
+    var a = ahoraAysen();
+    if (!r7.capa) {
+      r7.capa = L.layerGroup().addTo(mapa);
+      r7.datos.obras.forEach(function (o) {
+        var linea = o.linea && o.linea.length > 1 ? o.linea : null;
+        o._casco = linea ? L.polyline(linea, { color: "#fff", weight: 10, opacity: .85, interactive: false }).addTo(r7.capa) : null;
+        o._linea = linea ? L.polyline(linea, { weight: 6, opacity: .95, lineCap: "round" }).addTo(r7.capa) : null;
+        o._marca = L.marker(o.punto, { keyboard: true, title: "Obras: " + o.tramo, zIndexOffset: 900,
+          icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: '<div class="r7-marca">!</div>' }) }).addTo(r7.capa);
+        [o._linea, o._marca].forEach(function (x) { if (x) x.on("click", function (ev) { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev); abrirObra(o); }); });
+      });
+    }
+    r7.datos.obras.forEach(function (o) {
+      var e = estadoObra(o, a), c = COLOR7[e.nivel];
+      if (o._linea) o._linea.setStyle({ color: c, dashArray: e.nivel === "diferido" || e.nivel === "obra" ? "10 8" : null });
+      var m = o._marca && o._marca._icon && o._marca._icon.firstChild;
+      if (m) { m.style.background = c; m.className = "r7-marca" + (e.nivel === "corte" ? " pulso" : ""); }
+      o._estado = e;
+    });
+    pintarBotonRuta7();
+  }
+  function pintarBotonRuta7() {
+    if (!mapa || !r7.datos) return;
+    var v = $("vista-mapa");
+    if (!r7.boton) {
+      r7.boton = el("button", { clase: "boton-ruta7", type: "button", onclick: listaObras });
+      L.DomEvent.disableClickPropagation(r7.boton);
+      v.appendChild(r7.boton);
+    }
+    var caja = L.latLngBounds(r7.datos.obras.map(function (o) { return o.punto; })).pad(0.35);
+    var visible = mapa.getBounds().intersects(caja) && mapa.getZoom() >= 6;
+    r7.boton.hidden = !visible;
+    var ya = r7.datos.obras.filter(function (o) { return o._estado && o._estado.nivel === "corte"; }).length;
+    r7.boton.textContent = "";
+    r7.boton.appendChild(el("span", { clase: "r7-ico", texto: "!" }));
+    r7.boton.appendChild(el("span", { texto: ya ? ya + (ya === 1 ? " corte ahora" : " cortes ahora") + " en Ruta 7" : "Obras Carretera Austral" }));
+    r7.boton.classList.toggle("activo", !!ya);
+  }
+  function cargarRuta7() {
+    if (r7.prom) return r7.prom;
+    r7.prom = cargarJSON("datos/cr_ruta7.json").then(function (d) {
+      r7.datos = d; pintarRuta7();
+      if (!r7.reloj) r7.reloj = setInterval(function () { if (estaVisible("mapa")) pintarRuta7(); }, 60000);
+      mapa.on("moveend", pintarBotonRuta7);
+      return d;
+    }).catch(function (e) { console.error(e); r7.prom = null; });
+    return r7.prom;
+  }
+  // Aviso para fichas y tarjetas: el lugar queda a <= 12 km de un tramo con restricción vigente.
+  CR.avisoRuta7 = function (p) {
+    if (!r7.datos || !p || typeof p.lat !== "number") return null;
+    var mejor = null, a = ahoraAysen();
+    r7.datos.obras.forEach(function (o) {
+      var pts = o.linea && o.linea.length ? o.linea : [o.punto], d = Infinity;
+      for (var i = 0; i < pts.length; i += 2) d = Math.min(d, distanciaKm(p.lat, p.lon, pts[i][0], pts[i][1]));
+      if (d > 12) return;
+      var e = estadoObra(o, a), tieneCorte = o.restricciones.some(function (r) { return r.tipo === "corte"; });
+      var peso = (tieneCorte ? 10 : 0) - d / 100;
+      if (!mejor || peso > mejor.peso) mejor = { o: o, e: e, d: d, peso: peso, corte: tieneCorte };
+    });
+    if (!mejor) return null;
+    var c = mejor.o.restricciones.filter(function (r) { return r.tipo === "corte"; })[0];
+    var txt = mejor.corte ? "Corte por obras cerca (" + mejor.o.tramo + "): " + textoDias(c.dias) + " de " + c.inicio + " a " + c.fin + "."
+      : "Obras en la ruta cerca (" + mejor.o.tramo + "): tránsito con esperas de hasta " + horasTxt(Math.max.apply(null, mejor.o.restricciones.map(function (r) { return r.espera || 0; }))) + ".";
+    if (mejor.e.nivel === "corte") txt = mejor.e.txt + " (" + mejor.o.tramo + ").";
+    return { texto: txt, nivel: mejor.e.nivel, corte: mejor.corte, abrir: function () { abrirObra(mejor.o); } };
+  };
+  CR.bloqueAvisoRuta7 = function (p) {
+    var a = CR.avisoRuta7(p);
+    if (!a) return null;
+    return el("button", { clase: "aviso-r7" + (a.corte ? " corte" : ""), type: "button", onclick: a.abrir }, [
+      el("span", { clase: "r7-ico", texto: "!" }), el("span", { texto: a.texto + " Ver horarios" })]);
+  };
+
   function avisarRegion() {
     var aqui = regionDe(yo.pos.lat, yo.pos.lon);
     if (!aqui || aqui.slug === CR.regionActual) return;

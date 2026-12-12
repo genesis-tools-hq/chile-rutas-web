@@ -618,3 +618,39 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
 .lc-entorno { position: relative; overflow: hidden; display: block; }
 .lc-entorno img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .lc-entorno .marca-entorno { position: absolute; left: 4px; bottom: 4px; top: auto; font-size: .55rem; padding: 1px 5px; }
+
+/* Carretera Austral: obras y cortes (11-12) */
+.r7-marca { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 800 17px/1 var(--sans);
+  border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); background: #6B7280; }
+.r7-marca.pulso { animation: r7pulso 1.6s ease-out infinite; }
+@keyframes r7pulso { 0% { box-shadow: 0 0 0 0 rgba(198, 40, 40, .55), 0 2px 8px rgba(0, 0, 0, .4); } 100% { box-shadow: 0 0 0 16px rgba(198, 40, 40, 0), 0 2px 8px rgba(0, 0, 0, .4); } }
+.boton-ruta7 { position: absolute; z-index: 650; top: 58px; left: 12px; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 6px;
+  border-radius: 999px; border: 0; background: #FFF4E0; color: #7A3B00; font: 700 .8rem/1 var(--sans); box-shadow: 0 3px 12px rgba(0, 0, 0, .25); cursor: pointer; }
+.boton-ruta7[hidden] { display: none; }
+.boton-ruta7.activo { background: #C62828; color: #fff; }
+.vista-mapa:has(.aviso-region) .boton-ruta7 { top: 118px; }
+.vista-mapa.con-tarjeta .boton-ruta7, .vista-mapa.con-lista .boton-ruta7 { display: none; }
+.r7-ico { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #E65100; color: #fff; font: 800 14px/1 var(--sans); }
+.boton-ruta7.activo .r7-ico { background: #fff; color: #C62828; }
+.r7-estado { display: inline-block; margin: 4px 0 10px; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: .88rem; background: #EEF0F2; color: #374151; }
+.r7-estado.r7-corte, .r7-estado.r7-corte-hoy { background: #C62828; color: #fff; }
+.r7-estado.r7-corte-otro { background: #FFE8D6; color: #8A3300; }
+.r7-estado.r7-diferido { background: #FEF3C7; color: #7A4B00; }
+.r7-lista { margin: 0 0 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: .92rem; line-height: 1.4; }
+.r7-lista .r7-corte::marker { color: #C62828; }
+.r7-lista .r7-dif::marker { color: #F59E0B; }
+.r7-items { display: flex; flex-direction: column; margin: 6px 0 12px; }
+.r7-item { display: flex; gap: 12px; align-items: center; padding: 11px 0; border: 0; border-bottom: 1px solid var(--borde); background: none; color: var(--tinta); font: inherit; text-align: left; cursor: pointer; }
+.r7-punto { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+.r7-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.r7-txt small { color: var(--tinta2); font-size: .8rem; }
+.aviso-r7 { display: flex; gap: 9px; align-items: flex-start; width: 100%; margin: 10px 0 0; padding: 9px 12px; border-radius: 14px; border: 0;
+  background: #FEF3C7; color: #5C3A00; font: 600 .84rem/1.35 var(--sans); text-align: left; cursor: pointer; }
+.aviso-r7.corte { background: #FDE2E1; color: #7F1D1D; }
+.aviso-r7.corte .r7-ico { background: #C62828; }
+@media (prefers-color-scheme: dark) {
+  .boton-ruta7:not(.activo) { background: #3A2A12; color: #FFD8A8; }
+  .aviso-r7 { background: #3A2E12; color: #FDE68A; }
+  .aviso-r7.corte { background: #3B1414; color: #FECACA; }
+  .r7-estado { background: #2A3138; color: #D7DEE3; }
+}
