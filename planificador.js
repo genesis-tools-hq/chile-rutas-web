@@ -18,7 +18,34 @@
   ];
   var INTERESES = [["pesca", "Pesca"], ["naturaleza", "Naturaleza"], ["trekking", "Trekking"], ["camping", "Camping"], ["gastronomia", "Gastronomía"], ["familiar", "Viaje familiar"]];
   var DURACIONES = [3, 7, 15];
-  var pref = { origen: "Santiago", zona: "sur", dias: 7, intereses: ["naturaleza"] };
+  var pref = { origen: "Santiago", zona: "sur", dias: 7, intereses: ["naturaleza"], medio: "auto" };
+  // Aeropuertos con vuelos comerciales (código IATA). Coordenadas verificadas contra OpenStreetMap (Nominatim/OSM,
+  // a menos de 1,5 km del recinto), 11-12-2026.
+  var AEROPUERTOS = [
+    { c: "ARI", n: "Chacalluta", ciudad: "Arica", lat: -18.3485, lon: -70.3387 },
+    { c: "IQQ", n: "Diego Aracena", ciudad: "Iquique", lat: -20.5352, lon: -70.1813 },
+    { c: "CJC", n: "El Loa", ciudad: "Calama", lat: -22.4982, lon: -68.9036 },
+    { c: "ANF", n: "Andrés Sabella", ciudad: "Antofagasta", lat: -23.4445, lon: -70.4451 },
+    { c: "CPO", n: "Desierto de Atacama", ciudad: "Copiapó", lat: -27.2612, lon: -70.7792 },
+    { c: "LSC", n: "La Florida", ciudad: "La Serena", lat: -29.9162, lon: -71.1995 },
+    { c: "SCL", n: "Arturo Merino Benítez", ciudad: "Santiago", lat: -33.3930, lon: -70.7858 },
+    { c: "CCP", n: "Carriel Sur", ciudad: "Concepción", lat: -36.7727, lon: -73.0631 },
+    { c: "ZCO", n: "La Araucanía", ciudad: "Temuco", lat: -38.9259, lon: -72.6515 },
+    { c: "ZAL", n: "Pichoy", ciudad: "Valdivia", lat: -39.6500, lon: -73.0861 },
+    { c: "ZOS", n: "Cañal Bajo", ciudad: "Osorno", lat: -40.6112, lon: -73.0610 },
+    { c: "PMC", n: "El Tepual", ciudad: "Puerto Montt", lat: -41.4389, lon: -73.0940 },
+    { c: "MHC", n: "Mocopulli", ciudad: "Castro", lat: -42.3404, lon: -73.7157 },
+    { c: "BBA", n: "Balmaceda", ciudad: "Coyhaique", lat: -45.9161, lon: -71.6895 },
+    { c: "PNT", n: "Teniente Julio Gallardo", ciudad: "Puerto Natales", lat: -51.6715, lon: -72.5284 },
+    { c: "PUQ", n: "Carlos Ibáñez del Campo", ciudad: "Punta Arenas", lat: -53.0026, lon: -70.8546 }
+  ];
+  function aeropuertoCerca(p, max) {
+    var m = null;
+    AEROPUERTOS.forEach(function (a) { var d = km(p, a); if (d <= max && (!m || d < m.d)) m = { a: a, d: d }; });
+    return m && m.a;
+  }
+  function nombreAerop(a) { return a.ciudad + " (" + a.c + ")"; }
+  function enlaceVuelos(a, b) { return "https://www.google.com/travel/flights?hl=es-419&q=" + encodeURIComponent("vuelos de " + a.c + " a " + b.c); }
   try { var g = JSON.parse(localStorage.getItem("cr_plan") || "null"); if (g) Object.keys(pref).forEach(function (k) { if (g[k] != null) pref[k] = g[k]; }); } catch (e) { /* sin almacenamiento */ }
   function guardar() { try { localStorage.setItem("cr_plan", JSON.stringify(pref)); } catch (e) { /* nada */ } }
 
@@ -125,14 +152,30 @@
       bases.push({ centro: { lat: lat / miembros.length, lon: lon / miembros.length }, miembros: miembros, peso: miembros.reduce(function (s, x) { return s + x.s; }, 0) });
     });
     // Orden de recorrido: el vecino más cercano partiendo del origen.
-    var orden = [], actual = origen, resto = bases.slice();
+    // En avión: vuelo al aeropuerto con más atractivos cerca, auto arrendado ahí, y el recorrido parte y termina en él.
+    var vuelo = null, avisoMedio = "";
+    if (opc.medio === "avion") {
+      var aO = aeropuertoCerca(origen, 90);
+      var aD = AEROPUERTOS.filter(function (a) { return !aO || a.c !== aO.c; }).map(function (a) {
+        var d = Math.min.apply(null, bases.map(function (b) { return km(a, b.centro); }));
+        var peso = bases.reduce(function (s, b) { return s + (km(a, b.centro) <= 250 ? b.peso : 0); }, 0);
+        return { a: a, d: d, peso: peso };
+      }).filter(function (x) { return x.d <= 250; }).sort(function (x, y) { return (y.peso - y.d / 50) - (x.peso - x.d / 50); })[0];
+      if (!aO) avisoMedio = "Desde " + origen.n + " no hay vuelos comerciales cercanos: el plan va en auto.";
+      else if (!aD) avisoMedio = "No hay un aeropuerto comercial cerca de estos lugares: el plan va en auto.";
+      else if (km(aO, aD.a) < 300) avisoMedio = "De " + origen.n + " a esta zona conviene ir en auto: el plan va en auto.";
+      else vuelo = { desde: aO, hasta: aD.a };
+    }
+    var inicio = vuelo ? { n: "aeropuerto de " + nombreAerop(vuelo.hasta), lat: vuelo.hasta.lat, lon: vuelo.hasta.lon } : origen;
+    if (vuelo) bases = bases.filter(function (b) { return km(inicio, b.centro) <= 450; });
+    var orden = [], actual = inicio, resto = bases.slice();
     while (resto.length) {
       resto.sort(function (a, b) { return km(actual, a.centro) - km(actual, b.centro); });
       var b0 = resto.shift(); orden.push(b0); actual = b0.centro;
     }
     orden.forEach(function (b) { b.nombre = nombreBase(b.miembros[0].p); });
 
-    var ida = tramo(v, origen, orden[0].centro), vuelta = tramo(v, orden[orden.length - 1].centro, origen);
+    var ida = tramo(v, inicio, orden[0].centro), vuelta = tramo(v, orden[orden.length - 1].centro, inicio);
     var largaIda = ida.min > 300, largaVuelta = vuelta.min > 300 && opc.dias > 3;
     var diasActividad = Math.max(1, opc.dias - (largaIda ? 1 : 0) - (largaVuelta ? 1 : 0));
     // Reparto de días por base, proporcional a su peso (mínimo uno).
@@ -176,12 +219,16 @@
       });
     }
     var dias = [], ya = {}, totalKm = ida.km + vuelta.km, peajes = (ida.peajes || 0) + (vuelta.peajes || 0), n = 1;
-    if (largaIda) dias.push({ n: n++, titulo: "Viaje a " + orden[0].nombre, tramo: { desde: origen.n, hasta: orden[0].nombre, t: ida }, paradas: [], noche: dormir(orden[0].centro), bencina: bencina(orden[0].centro) });
+    if (largaIda) dias.push({ n: n++, titulo: (vuelo ? "Vuelo y traslado a " : "Viaje a ") + orden[0].nombre, vuelo: vuelo ? { desde: vuelo.desde, hasta: vuelo.hasta, ida: true } : null,
+      tramo: { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: orden[0].nombre, t: ida }, paradas: [], noche: dormir(orden[0].centro), bencina: bencina(orden[0].centro) });
     orden.forEach(function (b, bi) {
       var noche = dormir(b.centro);
       for (var i = 0; i < b.dias; i++) {
         var dia = { n: n++, titulo: b.nombre + " y alrededores", paradas: [], noche: noche, mismaBase: i > 0 || (bi === 0 && largaIda) };
-        if (i === 0 && bi === 0 && !largaIda) dia.tramo = { desde: origen.n, hasta: b.nombre, t: ida };
+        if (i === 0 && bi === 0 && !largaIda) {
+          dia.tramo = { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: b.nombre, t: ida };
+          if (vuelo) { dia.vuelo = { desde: vuelo.desde, hasta: vuelo.hasta, ida: true }; dia.titulo = "Llegada en avión · " + dia.titulo; }
+        }
         if (i === 0) dia.bencina = bencina(b.centro);
         if (i === 0 && bi > 0) { var t = tramo(v, orden[bi - 1].centro, b.centro); totalKm += t.km; peajes += t.peajes || 0; dia.tramo = { desde: orden[bi - 1].nombre, hasta: b.nombre, t: t }; }
         var cupo = dia.tramo && dia.tramo.t.min > 150 ? 1 : (ints.familiar ? 2 : 3);
@@ -205,10 +252,12 @@
         dias.push(dia);
       }
     });
-    if (largaVuelta) dias.push({ n: n++, titulo: "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: origen.n, t: vuelta }, paradas: [] });
-    else if (dias.length) dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: origen.n, t: vuelta };
+    var hastaFin = vuelo ? nombreAerop(vuelo.hasta) : origen.n;
+    var vueloVuelta = vuelo ? { desde: vuelo.hasta, hasta: vuelo.desde, ida: false } : null;
+    if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
+    else if (dias.length) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
     var conDesc = {}; dias.forEach(function (d) { (d.descuentos || []).forEach(function (c) { conDesc[c.nombre] = c; }); });
-    return { dias: dias, bases: orden, totalKm: totalKm, peajes: peajes, noches: Math.max(0, dias.length - 1), descuentos: Object.keys(conDesc).map(function (k) { return conDesc[k]; }), origen: origen, ints: ints, pescaReglas: datos.some(function (d) { return (d.pesca_reglas || []).length; }) };
+    return { dias: dias, bases: orden, totalKm: totalKm, peajes: peajes, noches: Math.max(0, dias.length - 1), descuentos: Object.keys(conDesc).map(function (k) { return conDesc[k]; }), origen: origen, ints: ints, vuelo: vuelo, avisoMedio: avisoMedio, pescaReglas: datos.some(function (d) { return (d.pesca_reglas || []).length; }) };
   }
 
   // ---------- pantalla ----------
@@ -238,6 +287,16 @@
       el("span", { texto: (pre || "") + tr.desde + " → " + tr.hasta + " · " + fmtKm(tr.t.km) + " · ~" + fmtMin(tr.t.min) + (tr.t.real ? " por camino" : " (estimado)") })]);
   }
 
+  function lineaVuelo(vu) {
+    return el("div", { clase: "plan-vuelo" }, [
+      el("span", { clase: "plan-vuelo-ico", "aria-hidden": "true", texto: "✈" }),
+      el("span", { clase: "plan-vuelo-txt" }, [
+        el("b", { texto: "Vuelo " + nombreAerop(vu.desde) + " → " + nombreAerop(vu.hasta) }),
+        el("small", { texto: vu.ida ? "Retira el auto arrendado en el aeropuerto " + vu.hasta.n + "." : "Devuelve el auto en el aeropuerto " + vu.desde.n + " antes de embarcar." }),
+        vu.ida ? el("a", { href: enlaceVuelos(vu.desde, vu.hasta), target: "_blank", rel: "noopener", texto: "Buscar vuelos y horarios ↗" }) : null
+      ])
+    ]);
+  }
   function pintarPlan(res, plan, zona, faltan) {
     res.textContent = "";
     if (!plan) { res.appendChild(el("p", { clase: "nota", texto: "No encontramos suficientes lugares para armar un plan con esos datos. Prueba otra zona o más intereses." })); return; }
@@ -245,7 +304,10 @@
     res.appendChild(el("div", { clase: "plan-resumen" }, [
       el("p", { clase: "antetitulo", texto: "Tu itinerario" }),
       el("h2", { texto: plan.dias.length + " días por " + zona.n }),
-      el("p", { texto: "Desde " + plan.origen.n + " · bases en " + plan.bases.map(function (b) { return b.nombre; }).join(", ") + " · ~" + fmtKm(plan.totalKm) + " en auto (ida, vuelta y traslados)." }),
+      el("p", { texto: plan.vuelo
+        ? "Desde " + plan.origen.n + " en avión a " + nombreAerop(plan.vuelo.hasta) + " y auto arrendado · bases en " + plan.bases.map(function (b) { return b.nombre; }).join(", ") + " · ~" + fmtKm(plan.totalKm) + " en auto desde y hasta el aeropuerto."
+        : "Desde " + plan.origen.n + " · bases en " + plan.bases.map(function (b) { return b.nombre; }).join(", ") + " · ~" + fmtKm(plan.totalKm) + " en auto (ida, vuelta y traslados)." }),
+      plan.avisoMedio ? el("p", { clase: "plan-aviso", texto: plan.avisoMedio }) : null,
       el("p", { clase: "plan-desc-resumen", texto: plan.descuentos.length
         ? plan.descuentos.length + (plan.descuentos.length === 1 ? " comercio" : " comercios") + " con descuento para socios en tu recorrido."
         : "Comercios con descuento en tu recorrido: aún ninguno. Aparecerán aquí a medida que se sumen a la red." }),
@@ -254,7 +316,8 @@
     ]));
     plan.dias.forEach(function (d) {
       var hijos = [el("h3", {}, [el("span", { clase: "plan-n", texto: "Día " + d.n }), el("span", { texto: d.titulo })])];
-      if (d.tramo) hijos.push(lineaTramo(d.tramo));
+      if (d.vuelo) hijos.push(lineaVuelo(d.vuelo));
+      if (d.tramo) hijos.push(lineaTramo(d.tramo, d.vuelo ? "En auto arrendado: " : ""));
       d.paradas.forEach(function (x) { hijos.push(filaParada(x, x.capa === "pesca" ? "Pesca" : x.capa === "trekking" ? "Sendero" : null)); });
       if (d.comida) hijos.push(filaParada({ p: d.comida, capa: "comida" }, "Para comer"));
       if (d.libre) hijos.push(el("p", { clase: "nota", texto: "Día libre: descansa o vuelve a tu lugar favorito de la zona." }));
@@ -281,7 +344,8 @@
       (d.descuentos || []).forEach(function (c) {
         hijos.push(el("p", { clase: "plan-desc" }, [el("span", { clase: "plan-desc-pct", texto: c.descuento + "%" }), el("span", { texto: "Descuento socio en " + c.nombre + (c.detalle ? " · " + c.detalle : "") })]));
       });
-      if (d.regreso) hijos.push(lineaTramo(d.regreso, "Regreso: "));
+      if (d.regreso) hijos.push(lineaTramo(d.regreso, d.vueloFin ? "Al aeropuerto: " : "Regreso: "));
+      if (d.vueloFin) hijos.push(lineaVuelo(d.vueloFin));
       res.appendChild(el("section", { clase: "plan-dia" }, hijos));
     });
     res.appendChild(presupuesto(plan));
@@ -303,7 +367,7 @@
   // ---------- presupuesto estimado ----------
   // Combustible y peajes: kilómetros del plan y tarifas troncales de la Ruta 5 (cr_viajes.json, tablas MOP 2026).
   // Alojamiento y comida: no hay tarifas reales en los datos, así que son supuestos editables y se rotulan así.
-  var gasto = { personas: 2, rend: 12, precio: 1540, noche: 45000, comida: 15000 };
+  var gasto = { personas: 2, rend: 12, precio: 1540, noche: 45000, comida: 15000, pasaje: 150000, arriendo: 40000 };
   try {
     var gv = JSON.parse(localStorage.getItem("cr_viaje") || "null"); if (gv) { if (gv.rend) gasto.rend = gv.rend; if (gv.precio) gasto.precio = gv.precio; }
     var gp = JSON.parse(localStorage.getItem("cr_plan_gasto") || "null"); if (gp) Object.keys(gasto).forEach(function (k) { if (gp[k] > 0) gasto[k] = gp[k]; });
@@ -312,8 +376,9 @@
   CR.presupuestoPlan = function (plan, g) {
     var litros = plan.totalKm / Math.max(1, g.rend), comb = litros * g.precio, aloj = plan.noches * g.noche, com = plan.dias.length * g.comida * g.personas;
     var prom = plan.descuentos.length ? plan.descuentos.reduce(function (s, c) { return s + c.descuento; }, 0) / plan.descuentos.length : 0;
-    var total = comb + plan.peajes + aloj + com;
-    return { litros: litros, comb: comb, peajes: plan.peajes, aloj: aloj, comida: com, total: total, porPersona: total / Math.max(1, g.personas), promDesc: prom };
+    var pas = plan.vuelo ? (g.pasaje || 0) * g.personas : 0, arr = plan.vuelo ? (g.arriendo || 0) * plan.dias.length : 0;
+    var total = comb + plan.peajes + aloj + com + pas + arr;
+    return { litros: litros, comb: comb, peajes: plan.peajes, aloj: aloj, comida: com, pasajes: pas, arriendo: arr, total: total, porPersona: total / Math.max(1, g.personas), promDesc: prom };
   };
   function presupuesto(plan) {
     var caja = el("section", { clase: "plan-presupuesto", "aria-labelledby": "plan-pres-t" });
@@ -331,13 +396,18 @@
       tabla.appendChild(fila("Peajes Ruta 5", pesos(r.peajes), "plazas troncales, tarifas 2026; sin TAG urbano"));
       tabla.appendChild(fila("Alojamiento", pesos(r.aloj), plan.noches + " noches × " + pesos(gasto.noche) + " (supuesto)"));
       tabla.appendChild(fila("Comida", pesos(r.comida), plan.dias.length + " días × " + gasto.personas + " pers. × " + pesos(gasto.comida) + " (supuesto)"));
+      if (plan.vuelo) {
+        tabla.appendChild(fila("Pasajes de avión", pesos(r.pasajes), gasto.personas + " pers. × " + pesos(gasto.pasaje) + " ida y vuelta (supuesto: revisa el precio real en «Buscar vuelos»)"));
+        tabla.appendChild(fila("Arriendo de auto", pesos(r.arriendo), plan.dias.length + " días × " + pesos(gasto.arriendo) + " (supuesto)"));
+      }
       tabla.appendChild(el("div", { clase: "plan-pres-total" }, [el("span", { texto: "Total estimado" }), el("b", { texto: pesos(r.total) })]));
       tabla.appendChild(el("p", { clase: "nota", texto: pesos(r.porPersona) + " por persona." + (r.promDesc ? " Con los descuentos de socio de tu ruta (promedio " + Math.round(r.promDesc) + "%) podrías gastar menos en alojamiento y comida." : "") }));
     }
     caja.appendChild(el("h3", { id: "plan-pres-t", texto: "Presupuesto estimado" }));
-    caja.appendChild(el("div", { clase: "plan-pres-campos" }, [campo("personas", "Personas", "1"), campo("rend", "Rendimiento (km/l)", "0.5"), campo("precio", "Bencina ($/l)", "10"), campo("noche", "Alojamiento por noche ($)", "1000"), campo("comida", "Comida por persona al día ($)", "1000")]));
+    caja.appendChild(el("div", { clase: "plan-pres-campos" }, [campo("personas", "Personas", "1"), campo("rend", "Rendimiento (km/l)", "0.5"), campo("precio", "Bencina ($/l)", "10"), campo("noche", "Alojamiento por noche ($)", "1000"), campo("comida", "Comida por persona al día ($)", "1000"),
+      plan.vuelo ? campo("pasaje", "Pasaje ida y vuelta por persona ($)", "1000") : null, plan.vuelo ? campo("arriendo", "Arriendo de auto por día ($)", "1000") : null].filter(Boolean)));
     caja.appendChild(tabla);
-    caja.appendChild(el("p", { clase: "nota", texto: "Bencina y peajes salen de los kilómetros del plan. Alojamiento y comida son supuestos editables, no tarifas reales: ajústalos a lo que esperas gastar." }));
+    caja.appendChild(el("p", { clase: "nota", texto: "Bencina y peajes salen de los kilómetros del plan. " + (plan.vuelo ? "Pasajes, arriendo, alojamiento y comida" : "Alojamiento y comida") + " son supuestos editables, no tarifas reales: ajústalos a lo que esperas gastar." }));
     calc();
     return caja;
   }
@@ -353,7 +423,7 @@
     var cargas = abiertas.map(function (s) { return CR.datos[s] ? Promise.resolve(CR.datos[s]) : (CR.cargarDatos || CR.cargarRegion)(s); });
     Promise.all([datosViajes()].concat(cargas)).then(function (r) {
       var v = r[0], datos = r.slice(1).filter(Boolean);
-      ultimo = armar(v, datos, { origen: pref.origen, dias: pref.dias, intereses: pref.intereses, semilla: semilla * 7919 + pref.dias });
+      ultimo = armar(v, datos, { origen: pref.origen, dias: pref.dias, intereses: pref.intereses, medio: pref.medio, semilla: semilla * 7919 + pref.dias });
       pintarPlan(resultado, ultimo, zona, faltan);
       resultado.scrollIntoView({ behavior: "smooth", block: "start" });
     }).catch(function () { resultado.textContent = ""; resultado.appendChild(el("p", { clase: "nota", texto: "No pudimos cargar los datos. Revisa tu conexión e inténtalo de nuevo." })); });
@@ -381,6 +451,11 @@
     sZ.appendChild(gz); sZ.appendChild(gr);
     sO.addEventListener("change", function () { pref.origen = sO.value; guardar(); });
     sZ.addEventListener("change", function () { pref.zona = sZ.value; guardar(); });
+    var medio = el("div", { clase: "plan-opciones", role: "radiogroup", "aria-label": "Cómo viajas" }, [["auto", "🚗 En auto"], ["avion", "✈ Avión + auto arrendado"]].map(function (m) {
+      var i = el("input", { type: "radio", name: "plan-medio", value: m[0] }); i.checked = (pref.medio || "auto") === m[0];
+      i.addEventListener("change", function () { pref.medio = m[0]; guardar(); });
+      return el("label", { clase: "plan-chip" }, [i, el("span", { texto: m[1] })]);
+    }));
     var dur = el("div", { clase: "plan-opciones", role: "radiogroup", "aria-label": "Duración del viaje" }, DURACIONES.map(function (d) {
       var i = el("input", { type: "radio", name: "plan-dias", value: String(d) }); i.checked = pref.dias === d;
       i.addEventListener("change", function () { pref.dias = d; guardar(); });
@@ -395,7 +470,7 @@
       });
       return el("label", { clase: "plan-chip" }, [i, el("span", { texto: x[1] })]);
     }));
-    [["¿Desde dónde sales?", sO], ["¿Hacia dónde quieres viajar?", sZ], ["Duración del viaje", dur], ["¿Qué te interesa?", ints]].forEach(function (f) {
+    [["¿Desde dónde sales?", sO], ["¿Hacia dónde quieres viajar?", sZ], ["¿Cómo viajas?", medio], ["Duración del viaje", dur], ["¿Qué te interesa?", ints]].forEach(function (f) {
       form.appendChild(el("div", { clase: "plan-campo" }, [el("p", { clase: "plan-etiqueta", texto: f[0] }), f[1]]));
     });
     form.appendChild(el("button", { clase: "boton primario ancho", type: "submit", texto: "Generar itinerario personalizado" }));

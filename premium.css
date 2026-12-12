@@ -654,3 +654,11 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
   .aviso-r7.corte { background: #3B1414; color: #FECACA; }
   .r7-estado { background: #2A3138; color: #D7DEE3; }
 }
+
+/* Planificador: tramo en avión (11-12) */
+.plan-vuelo { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; padding: 10px 12px; border-radius: 14px; background: rgba(26, 115, 232, .08); }
+.plan-vuelo-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1A73E8; color: #fff; font-size: 15px; }
+.plan-vuelo-txt { display: flex; flex-direction: column; gap: 3px; font-size: .88rem; }
+.plan-vuelo-txt small { color: var(--tinta2); font-size: .8rem; }
+.plan-vuelo-txt a { color: #1A73E8; font-weight: 650; font-size: .82rem; text-decoration: none; }
+@media (prefers-color-scheme: dark) { .plan-vuelo { background: rgba(138, 180, 248, .12); } .plan-vuelo-txt a { color: #8AB4F8; } }
