@@ -265,7 +265,7 @@
     var largaIda = ida.min > 300, largaVuelta = vuelta.min > 300 && opc.dias > 3;
     // 12-12: en auto, un traslado de más de 11 h se reparte en varios días con noche en ciudades del camino troncal.
     function etapas(desde, hasta, t) {
-      var nE = Math.ceil(t.min / 660); if (nE <= 1) return null;
+      var nE = Math.ceil(t.min / 570); if (nE <= 1) return null;
       var tronco = v.ciudades.filter(function (c) { return c.desvio <= 10 && c.n !== desde.n && c.n !== hasta.n; }), lista = [], prev = desde;
       for (var k = 1; k < nE; k++) {
         var meta = t.min * k / nE, m = null;
@@ -288,12 +288,22 @@
     if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
     if ((etIda || etVta) && !avisoMedio && aeropuertoCerca(origen, 90))
       avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
+    // Si en auto más de la mitad del viaje es manejar, se propone avión + auto arrendado (avisando el cambio).
+    if ((etIda || etVta) && diasTraslado > opc.dias / 2 && !opc._sinAvion) {
+      var alt = armar(v, datos, Object.assign({}, opc, { medio: "avion", _sinAvion: true }));
+      if (alt && alt.vuelo) {
+        alt.avisoMedio = "En " + opc.dias + " días en auto desde " + origen.n + " pasarías " + diasTraslado + " manejando de ida y vuelta: te proponemos ir en avión y arrendar un auto allá. Si prefieres el auto, elige más días.";
+        alt.cambioMedio = true;
+        return alt;
+      }
+    }
     var diasActividad = Math.max(1, opc.dias - diasTraslado);
     // Reparto de días por base, proporcional a su peso (mínimo uno).
     var pesoT = orden.reduce(function (s, b) { return s + b.peso; }, 0);
     if (orden[0].loc) {
       // Con bases en pueblos: un día cada una y el resto donde hay más para ver, sin pasar de 3 por base si se puede.
-      while (orden.length > diasActividad) { var menos = orden.slice().sort(function (a, b) { return a.peso - b.peso; })[0]; orden.splice(orden.indexOf(menos), 1); }
+      // Sobran bases: se quitan las de menos peso, sin tocar la primera ni la última (los traslados ya se calcularon con ellas).
+      while (orden.length > diasActividad) { var menos = (orden.length > 2 ? orden.slice(1, -1) : orden.slice(1)).sort(function (a, b) { return a.peso - b.peso; })[0]; orden.splice(orden.indexOf(menos), 1); }
       orden.forEach(function (b) { b.dias = 1; });
       for (var dd = orden.length; dd < diasActividad; dd++) {
         var libres = orden.filter(function (b) { return b.dias < 3; });
@@ -352,7 +362,7 @@
       var noche = dormir(b.centro);
       for (var i = 0; i < b.dias; i++) {
         var dia = { n: n++, titulo: b.nombre + " y alrededores", paradas: [], noche: noche, mismaBase: i > 0 || (bi === 0 && largaIda) };
-        if (i === 0 && bi === 0 && !largaIda) {
+        if (i === 0 && bi === 0 && !largaIda && (vuelo || ida.km >= 5)) {
           dia.tramo = { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: b.nombre, t: ida };
           if (vuelo) { dia.vuelo = { desde: vuelo.desde, hasta: vuelo.hasta, ida: true }; dia.titulo = "Llegada en avión · " + dia.titulo; }
         }
@@ -386,7 +396,7 @@
       dias.push({ n: n++, titulo: fin ? "Regreso a " + origen.n : "Viaje a " + e.hasta.n, tramo: { desde: e.desde.n, hasta: e.hasta.n, t: e.t }, paradas: [], nocheEn: fin ? null : e.hasta.n });
     });
     else if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
-    else if (dias.length) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
+    else if (dias.length && (vuelo || vuelta.km >= 5)) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
     var conDesc = {}; dias.forEach(function (d) { (d.descuentos || []).forEach(function (c) { conDesc[c.nombre] = c; }); });
     return { dias: dias, bases: orden, totalKm: totalKm, peajes: peajes, noches: Math.max(0, dias.length - 1), descuentos: Object.keys(conDesc).map(function (k) { return conDesc[k]; }), origen: origen, ints: ints, vuelo: vuelo, avisoMedio: avisoMedio, pescaReglas: datos.some(function (d) { return (d.pesca_reglas || []).length; }) };
   }
