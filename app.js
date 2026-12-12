@@ -1327,6 +1327,13 @@
       $("atribucion-inicio").textContent = "Datos: " + (idx.atribucion || "© colaboradores de OpenStreetMap") + ". Actualizados el " + (idx.fecha || "") + ".";
       listo = true;
       CR.modulos.forEach(iniciarModulo);
+      // 13-12: con red lenta, un script diferido (instalar, panoramas, planificador) puede llegar después de este punto;
+      // antes quedaba sin iniciar y su vista en «Cargando…». Desde aquí, todo módulo que se sume se inicia al llegar.
+      CR.modulos.push = function () {
+        var n = Array.prototype.push.apply(CR.modulos, arguments);
+        Array.prototype.forEach.call(arguments, iniciarModulo);
+        return n;
+      };
       CR.pintarRegiones();
       var gratis = CR.region(idx.region_gratis);
       if (gratis) $("region-actual").textContent = gratis.nombre;
