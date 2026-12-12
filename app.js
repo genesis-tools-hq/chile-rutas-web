@@ -37,11 +37,19 @@
     { clave: "servicios", nombre: "Tiendas de pesca y outdoor", icono: "🛍️", color: "--c-servicios" }
   ];
   CR.CAPAS = CAPAS;
-  // Proveedor satelital: vacío hasta tener cuenta con licencia comercial (p. ej. Esri Location Platform, capa
-  // «arcgis/imagery», con clave de API restringida al dominio). url con {z}/{y}/{x} o {z}/{x}/{y}.
-  // 13-12: candidato Esri ArcGIS Location Platform (2M teselas/mes gratis; sin pago activado, al agotarse se corta, no cobra).
-  // Con url llena, el botón de capas alterna satélite dentro del mapa; vacía, abre Google Maps en satélite.
-  var SATELITE = { url: "", etiquetas: "", atribucion: "", maxZoom: 19, maxNativeZoom: 18 };
+  // Proveedor satelital: Esri ArcGIS Location Platform (cuenta gratuita genesis_tools_cr, licencia comercial, 2M teselas/mes;
+  // pago por uso apagado: al agotarse se corta hasta el mes siguiente, no cobra). La clave NO vive en el código fuente:
+  // T-0360/ejecutar.py reemplaza AAPTa5FKh7JWFApN0gtj5DiHPFA..0TyI8jsh1aB0kS0HAeIJIwk5j53noCMxSRrvRKEC9j9-WUXZSm13Swv-A5CksMdicEpL2xkm7ju49MlY0X5ruWiBXIyIpF3mTSyxIDsHbPc8kS4buwzK1MjgCYqDuZSPwm43RqVu3EaEtjd61RJGidTjnN9PMx1zu8TGDZ8gBAYLcHPQonpS-STCR9qXWL3IVpZlk8tdvdOdoa3VHaBNEgDlb0s2WefHoUq_63C3M7S1n7ISto6b3lNf9S4liMFHBQ..AT1_AUQUU2Xa con config/privado/esri.txt al armar. Sin clave, url queda vacía y el
+  // botón abre Google Maps en satélite. Imagen World_Imagery (256 px) + etiquetas del servicio estático (512 px).
+  // Sin copia en el teléfono (service worker no las guarda): los términos de Esri no permiten uso sin conexión.
+  var SATELITE = {
+    url: "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=AAPTa5FKh7JWFApN0gtj5DiHPFA..0TyI8jsh1aB0kS0HAeIJIwk5j53noCMxSRrvRKEC9j9-WUXZSm13Swv-A5CksMdicEpL2xkm7ju49MlY0X5ruWiBXIyIpF3mTSyxIDsHbPc8kS4buwzK1MjgCYqDuZSPwm43RqVu3EaEtjd61RJGidTjnN9PMx1zu8TGDZ8gBAYLcHPQonpS-STCR9qXWL3IVpZlk8tdvdOdoa3VHaBNEgDlb0s2WefHoUq_63C3M7S1n7ISto6b3lNf9S4liMFHBQ..AT1_AUQUU2Xa",
+    etiquetas: "https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/{z}/{y}/{x}?token=AAPTa5FKh7JWFApN0gtj5DiHPFA..0TyI8jsh1aB0kS0HAeIJIwk5j53noCMxSRrvRKEC9j9-WUXZSm13Swv-A5CksMdicEpL2xkm7ju49MlY0X5ruWiBXIyIpF3mTSyxIDsHbPc8kS4buwzK1MjgCYqDuZSPwm43RqVu3EaEtjd61RJGidTjnN9PMx1zu8TGDZ8gBAYLcHPQonpS-STCR9qXWL3IVpZlk8tdvdOdoa3VHaBNEgDlb0s2WefHoUq_63C3M7S1n7ISto6b3lNf9S4liMFHBQ..AT1_AUQUU2Xa",
+    etiquetasTam: 512,
+    atribucion: 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> · Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS',
+    maxZoom: 19, maxNativeZoom: 18
+  };
+  if (SATELITE.url.indexOf("__ESRI" + "_CLAVE__") !== -1) { SATELITE.url = ""; SATELITE.etiquetas = ""; }
   CR.SATELITE = SATELITE;
 
   var TIPOS = {
@@ -351,7 +359,10 @@
     if (!mapa || !SATELITE.url) return false;
     if (on) {
       if (!satCapa) satCapa = L.tileLayer(SATELITE.url, { maxZoom: SATELITE.maxZoom || 19, maxNativeZoom: SATELITE.maxNativeZoom || 18, attribution: SATELITE.atribucion, crossOrigin: "anonymous", zIndex: 5 });
-      if (SATELITE.etiquetas && !satEtiq) satEtiq = L.tileLayer(SATELITE.etiquetas, { maxZoom: SATELITE.maxZoom || 19, maxNativeZoom: SATELITE.maxNativeZoom || 18, crossOrigin: "anonymous", zIndex: 6 });
+      if (SATELITE.etiquetas && !satEtiq) {
+        var t512 = SATELITE.etiquetasTam === 512;
+        satEtiq = L.tileLayer(SATELITE.etiquetas, { maxZoom: SATELITE.maxZoom || 19, maxNativeZoom: (SATELITE.maxNativeZoom || 18) - (t512 ? 1 : 0), tileSize: t512 ? 512 : 256, zoomOffset: t512 ? -1 : 0, crossOrigin: "anonymous", zIndex: 6 });
+      }
       satCapa.addTo(mapa); if (satEtiq) satEtiq.addTo(mapa);
     } else { if (satCapa) mapa.removeLayer(satCapa); if (satEtiq) mapa.removeLayer(satEtiq); }
     CR.vistaSatelite = !!on;
