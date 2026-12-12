@@ -662,3 +662,8 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
 .plan-vuelo-txt small { color: var(--tinta2); font-size: .8rem; }
 .plan-vuelo-txt a { color: #1A73E8; font-weight: 650; font-size: .82rem; text-decoration: none; }
 @media (prefers-color-scheme: dark) { .plan-vuelo { background: rgba(138, 180, 248, .12); } .plan-vuelo-txt a { color: #8AB4F8; } }
+
+/* Satélite dentro del mapa (13-12) */
+.leaflet-container a.boton-sat { width: auto; min-width: 44px; padding: 0 12px 0 10px; border-radius: 22px; display: flex; gap: 6px; font: 700 .78rem/1 var(--sans); }
+.leaflet-container a.boton-sat.activo { background: #1E5B43; color: #fff; }
+#mapa.con-satelite .leaflet-control-attribution { background: rgba(255, 255, 255, .85); }

@@ -39,7 +39,9 @@
   CR.CAPAS = CAPAS;
   // Proveedor satelital: vacío hasta tener cuenta con licencia comercial (p. ej. Esri Location Platform, capa
   // «arcgis/imagery», con clave de API restringida al dominio). url con {z}/{y}/{x} o {z}/{x}/{y}.
-  var SATELITE = { url: "", atribucion: "", maxZoom: 18 };
+  // 13-12: candidato Esri ArcGIS Location Platform (2M teselas/mes gratis; sin pago activado, al agotarse se corta, no cobra).
+  // Con url llena, el botón de capas alterna satélite dentro del mapa; vacía, abre Google Maps en satélite.
+  var SATELITE = { url: "", etiquetas: "", atribucion: "", maxZoom: 19, maxNativeZoom: 18 };
   CR.SATELITE = SATELITE;
 
   var TIPOS = {
@@ -343,8 +345,42 @@
     c.classList.toggle("z-cerca", z >= 12);
     c.classList.toggle("z-lejos", z < 12);
   }
-  // Satélite: dentro del mapa solo con un proveedor de licencia comercial (SATELITE.url); si no, abre Google Maps.
+  // Satélite dentro del mapa (SATELITE.url): capa de teselas sobre la base, bajo los marcadores; la elección se recuerda.
+  var satCapa = null, satEtiq = null;
+  function satelite(on) {
+    if (!mapa || !SATELITE.url) return false;
+    if (on) {
+      if (!satCapa) satCapa = L.tileLayer(SATELITE.url, { maxZoom: SATELITE.maxZoom || 19, maxNativeZoom: SATELITE.maxNativeZoom || 18, attribution: SATELITE.atribucion, crossOrigin: "anonymous", zIndex: 5 });
+      if (SATELITE.etiquetas && !satEtiq) satEtiq = L.tileLayer(SATELITE.etiquetas, { maxZoom: SATELITE.maxZoom || 19, maxNativeZoom: SATELITE.maxNativeZoom || 18, crossOrigin: "anonymous", zIndex: 6 });
+      satCapa.addTo(mapa); if (satEtiq) satEtiq.addTo(mapa);
+    } else { if (satCapa) mapa.removeLayer(satCapa); if (satEtiq) mapa.removeLayer(satEtiq); }
+    CR.vistaSatelite = !!on;
+    $("mapa").classList.toggle("con-satelite", !!on);
+    try { localStorage.setItem("cr_satelite", on ? "1" : "0"); } catch (e) { /* nada */ }
+    document.dispatchEvent(new CustomEvent("cr:satelite", { detail: { activo: !!on } }));
+    return true;
+  }
+  CR.satelite = satelite;
   function crearControlSatelite(m) {
+    if (SATELITE.url) {
+      var Sw = L.Control.extend({
+        options: { position: "bottomright" },
+        onAdd: function () {
+          var b = L.DomUtil.create("a", "boton-redondo boton-capas boton-sat");
+          b.href = "#"; b.setAttribute("role", "button"); b.title = "Vista satélite"; b.setAttribute("aria-label", "Vista satélite");
+          b.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5"/></svg><span class="sat-txt">Satélite</span>';
+          var marcar = function () { b.classList.toggle("activo", !!CR.vistaSatelite); b.setAttribute("aria-pressed", CR.vistaSatelite ? "true" : "false"); b.querySelector(".sat-txt").textContent = CR.vistaSatelite ? "Mapa" : "Satélite"; };
+          L.DomEvent.disableClickPropagation(b);
+          L.DomEvent.on(b, "click", function (e) { L.DomEvent.preventDefault(e); satelite(!CR.vistaSatelite); marcar(); });
+          var guardado = null; try { guardado = localStorage.getItem("cr_satelite"); } catch (e) { /* nada */ }
+          if (guardado === "1") setTimeout(function () { satelite(true); marcar(); }, 0);
+          marcar();
+          return b;
+        }
+      });
+      new Sw().addTo(m);
+      return;
+    }
     var Ctl = L.Control.extend({
       options: { position: "bottomright" },
       onAdd: function () {
