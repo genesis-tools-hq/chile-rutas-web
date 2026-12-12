@@ -308,7 +308,7 @@
       orden.forEach(function (b) { b.dias = 1; });
       for (var dd = orden.length; dd < diasActividad; dd++) {
         var libres = orden.filter(function (b) { return b.dias < 3; });
-        (libres.length ? libres : orden).sort(function (a, b) { return b.peso / b.dias - a.peso / a.dias; })[0].dias++;
+        (libres.length ? libres : orden.slice()).sort(function (a, b) { return b.peso / b.dias - a.peso / a.dias; })[0].dias++;
       }
     } else orden.forEach(function (b) { b.dias = Math.max(1, Math.round(diasActividad * b.peso / pesoT)); });
     var suma = function () { return orden.reduce(function (s, b) { return s + b.dias; }, 0); };
