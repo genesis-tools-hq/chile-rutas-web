@@ -35,7 +35,7 @@
     { c: "ZOS", n: "Cañal Bajo", ciudad: "Osorno", lat: -40.6112, lon: -73.0610 },
     { c: "PMC", n: "El Tepual", ciudad: "Puerto Montt", lat: -41.4389, lon: -73.0940 },
     { c: "MHC", n: "Mocopulli", ciudad: "Castro", lat: -42.3404, lon: -73.7157 },
-    { c: "BBA", n: "Balmaceda", ciudad: "Coyhaique", lat: -45.9161, lon: -71.6895 },
+    { c: "BBA", n: "Balmaceda", ciudad: "Balmaceda", lat: -45.9161, lon: -71.6895 },
     { c: "PNT", n: "Teniente Julio Gallardo", ciudad: "Puerto Natales", lat: -51.6715, lon: -72.5284 },
     { c: "PUQ", n: "Carlos Ibáñez del Campo", ciudad: "Punta Arenas", lat: -53.0026, lon: -70.8546 }
   ];
@@ -172,6 +172,21 @@
     while (resto.length) {
       resto.sort(function (a, b) { return km(actual, a.centro) - km(actual, b.centro); });
       var b0 = resto.shift(); orden.push(b0); actual = b0.centro;
+    }
+    // En avión se vuelve al mismo aeropuerto: se elige el circuito más corto (hasta 5 bases, todas las combinaciones),
+    // para que el último día no termine lejos del vuelo de regreso.
+    if (vuelo && orden.length > 2 && orden.length <= 5) {
+      var mejor = null;
+      (function perm(hecho, quedan) {
+        if (!quedan.length) {
+          var k = km(inicio, hecho[0].centro) + km(hecho[hecho.length - 1].centro, inicio);
+          for (var i = 1; i < hecho.length; i++) k += km(hecho[i - 1].centro, hecho[i].centro);
+          if (!mejor || k < mejor.k) mejor = { k: k, o: hecho.slice() };
+          return;
+        }
+        quedan.forEach(function (b, i) { perm(hecho.concat([b]), quedan.slice(0, i).concat(quedan.slice(i + 1))); });
+      })([], orden);
+      orden = mejor.o;
     }
     orden.forEach(function (b) { b.nombre = nombreBase(b.miembros[0].p); });
 
