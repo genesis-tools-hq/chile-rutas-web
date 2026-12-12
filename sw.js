@@ -1,10 +1,10 @@
 /* Chile Rutas — parte 5/5: service worker.
-   - App, Leaflet, índice y región gratis: se guardan al instalar (versión 96f6b5f3fa).
+   - App, Leaflet, índice y región gratis: se guardan al instalar (versión de8dbf9d22).
    - Datos de regiones: se guardan cuando el usuario las abre (las pagadas, cifradas tal como vienen).
    - Teselas del mapa (OpenFreeMap y, de respaldo, OpenStreetMap): solo las que el usuario YA vio, con tope; nunca se
      descargan por adelantado (condiciones de ambos servicios). Sin conexión, las teselas no vistas quedan vacías. */
 "use strict";
-var VERSION = "96f6b5f3fa";
+var VERSION = "de8dbf9d22";
 var NUCLEO = "cr-nucleo-" + VERSION, DATOS = "cr-datos", TESELAS = "cr-teselas";
 var ARCHIVOS = ["./", "index.html", "estilos.css", "app.js", "acceso.js", "ruta.js", "fichas.js", "portada.js", "explorar.js", "explorar.css", "iconos.js", "premium.css", "instalar.js", "panoramas.js", "planificador.js", "icono-180.png", "fuentes/inter.woff2", "fuentes/fraunces.woff2", "manifest.webmanifest", "icono-192.png", "icono-512.png", "icono-maskable-512.png", "logo-chilerutas.png", "vendor/leaflet.js", "vendor/leaflet.css", "vendor/leaflet.markercluster.js", "vendor/MarkerCluster.css", "vendor/MarkerCluster.Default.css", "vendor/maplibre-gl.js", "vendor/leaflet-maplibre-gl.js", "vendor/images/layers.png", "vendor/images/layers-2x.png", "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png", "vendor/estilo-mapa.json", "datos/cr_regiones.json", "datos/cr_llaves.json", "datos/cr_los-rios.json"];
 var MAX_TESELAS = 2500;
