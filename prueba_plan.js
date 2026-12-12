@@ -197,6 +197,7 @@
           if (elegidos.indexOf(q) >= 0 || elegidos.some(function (e) { return km(e, q) < 35; })) return;
           var g = 0;
           cob.forEach(function (x) { if (!cubierto[id(x)]) { var d = km(x.p, q); if (d <= R) g += x.s * (1 - d / (R * 1.6)); } });
+          if (elegidos.length && g < 12) return; // una base nueva tiene que sumar atractivos que todavía no estén cubiertos
           g += (IMP[q.t] || 0) * (opc.dias > 3 ? 1 : 0.5) + Math.min(3, Math.log(1 + q.camas));
           if (elegidos.length) { var lejos = Math.min.apply(null, elegidos.map(function (e) { return km(e, q); })); g -= Math.max(0, lejos - 220) / 15; }
           if (!mejor || g > mejor.g) mejor = { q: q, g: g };
@@ -266,13 +267,13 @@
     // 12-12: en auto, un traslado de más de 11 h se reparte en varios días con noche en ciudades del camino troncal.
     function etapas(desde, hasta, t) {
       var nE = Math.ceil(t.min / 570); if (nE <= 1) return null;
-      var tronco = v.ciudades.filter(function (c) { return c.desvio <= 10 && c.n !== desde.n && c.n !== hasta.n; }), lista = [], prev = desde;
+      var tronco = v.ciudades.filter(function (c) { return c.n !== desde.n && c.n !== hasta.n; }), lista = [], prev = desde;
       for (var k = 1; k < nE; k++) {
         var meta = t.min * k / nE, m = null;
         tronco.forEach(function (c) {
           if (lista.some(function (e) { return e.hasta.n === c.n; })) return;
           var a = tramo(v, desde, c), b = tramo(v, c, hasta);
-          if (a.min + b.min > t.min * 1.15 || a.min <= (lista.length ? tramo(v, desde, prev).min : 0)) return;
+          if (a.min + b.min > t.min * 1.08 || a.min <= (lista.length ? tramo(v, desde, prev).min : 0)) return;
           var dif = Math.abs(a.min - meta); if (!m || dif < m.dif) m = { c: c, dif: dif };
         });
         if (!m) break;
@@ -285,7 +286,6 @@
     var etIda = !vuelo && largaIda ? etapas(origen, { n: orden[0].nombre, lat: orden[0].centro.lat, lon: orden[0].centro.lon }, ida) : null;
     var etVta = !vuelo && largaVuelta ? etapas({ n: ultB.nombre, lat: ultB.centro.lat, lon: ultB.centro.lon }, origen, vuelta) : null;
     var diasTraslado = (largaIda ? (etIda ? etIda.length : 1) : 0) + (largaVuelta ? (etVta ? etVta.length : 1) : 0);
-    if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
     if ((etIda || etVta) && !avisoMedio && aeropuertoCerca(origen, 90))
       avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
     // Si en auto más de la mitad del viaje es manejar, se propone avión + auto arrendado (avisando el cambio).
@@ -297,6 +297,7 @@
         return alt;
       }
     }
+    if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
     var diasActividad = Math.max(1, opc.dias - diasTraslado);
     // Reparto de días por base, proporcional a su peso (mínimo uno).
     var pesoT = orden.reduce(function (s, b) { return s + b.peso; }, 0);
