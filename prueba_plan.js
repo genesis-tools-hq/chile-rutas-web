@@ -263,7 +263,32 @@
 
     var ida = tramo(v, inicio, orden[0].centro), vuelta = tramo(v, orden[orden.length - 1].centro, inicio);
     var largaIda = ida.min > 300, largaVuelta = vuelta.min > 300 && opc.dias > 3;
-    var diasActividad = Math.max(1, opc.dias - (largaIda ? 1 : 0) - (largaVuelta ? 1 : 0));
+    // 12-12: en auto, un traslado de más de 11 h se reparte en varios días con noche en ciudades del camino troncal.
+    function etapas(desde, hasta, t) {
+      var nE = Math.ceil(t.min / 660); if (nE <= 1) return null;
+      var tronco = v.ciudades.filter(function (c) { return c.desvio <= 10 && c.n !== desde.n && c.n !== hasta.n; }), lista = [], prev = desde;
+      for (var k = 1; k < nE; k++) {
+        var meta = t.min * k / nE, m = null;
+        tronco.forEach(function (c) {
+          if (lista.some(function (e) { return e.hasta.n === c.n; })) return;
+          var a = tramo(v, desde, c), b = tramo(v, c, hasta);
+          if (a.min + b.min > t.min * 1.15 || a.min <= (lista.length ? tramo(v, desde, prev).min : 0)) return;
+          var dif = Math.abs(a.min - meta); if (!m || dif < m.dif) m = { c: c, dif: dif };
+        });
+        if (!m) break;
+        lista.push({ desde: prev, hasta: m.c }); prev = m.c;
+      }
+      lista.push({ desde: prev, hasta: hasta });
+      return lista.map(function (e) { return { desde: e.desde, hasta: e.hasta, t: tramo(v, e.desde, e.hasta) }; });
+    }
+    var ultB = orden[orden.length - 1];
+    var etIda = !vuelo && largaIda ? etapas(origen, { n: orden[0].nombre, lat: orden[0].centro.lat, lon: orden[0].centro.lon }, ida) : null;
+    var etVta = !vuelo && largaVuelta ? etapas({ n: ultB.nombre, lat: ultB.centro.lat, lon: ultB.centro.lon }, origen, vuelta) : null;
+    var diasTraslado = (largaIda ? (etIda ? etIda.length : 1) : 0) + (largaVuelta ? (etVta ? etVta.length : 1) : 0);
+    if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
+    if ((etIda || etVta) && !avisoMedio && aeropuertoCerca(origen, 90))
+      avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
+    var diasActividad = Math.max(1, opc.dias - diasTraslado);
     // Reparto de días por base, proporcional a su peso (mínimo uno).
     var pesoT = orden.reduce(function (s, b) { return s + b.peso; }, 0);
     if (orden[0].loc) {
@@ -312,28 +337,27 @@
         return c && c.descuento > 0 && typeof c.lat === "number" && puntos.some(function (q) { return km(q, c) <= 12; });
       });
     }
-    // Pueblos por los que pasa un traslado (cerca de la línea entre las dos bases), para nombrarlos como paradas de camino.
-    function dePaso(a, b) {
-      var L = km(a, b); if (L < 40) return [];
-      var la0 = Math.min(a.lat, b.lat) - 0.3, la1 = Math.max(a.lat, b.lat) + 0.3, lo0 = Math.min(a.lon, b.lon) - 0.4, lo1 = Math.max(a.lon, b.lon) + 0.4;
-      return (v.localidades || []).filter(function (l) { return l[1] > la0 && l[1] < la1 && l[2] > lo0 && l[2] < lo1 && (l[3] !== "v" || l[4] >= 300); })
-        .map(function (l) { return { n: l[0], lat: l[1], lon: l[2] }; })
-        .filter(function (q) { var da = km(a, q), db = km(q, b); return da > 15 && db > 15 && da + db < L * 1.12 + 6; })
-        .sort(function (x, y) { return km(a, x) - km(a, y); }).slice(0, 4).map(function (q) { return q.n; });
-    }
-    var dias = [], ya = {}, totalKm = ida.km + vuelta.km, peajes = (ida.peajes || 0) + (vuelta.peajes || 0), n = 1;
-    if (largaIda) dias.push({ n: n++, titulo: (vuelo ? "Vuelo y traslado a " : "Viaje a ") + orden[0].nombre, vuelo: vuelo ? { desde: vuelo.desde, hasta: vuelo.hasta, ida: true } : null,
+    var sumaT = function (l, k) { return l.reduce(function (s, e) { return s + (e.t[k] || 0); }, 0); };
+    var dias = [], ya = {}, n = 1;
+    var totalKm = (etIda ? sumaT(etIda, "km") : ida.km) + (etVta ? sumaT(etVta, "km") : vuelta.km);
+    var peajes = (etIda ? sumaT(etIda, "peajes") : ida.peajes || 0) + (etVta ? sumaT(etVta, "peajes") : vuelta.peajes || 0);
+    if (etIda) etIda.forEach(function (e, i) {
+      var fin = i === etIda.length - 1;
+      dias.push({ n: n++, titulo: "Viaje a " + e.hasta.n, tramo: { desde: e.desde.n, hasta: e.hasta.n, t: e.t }, paradas: [],
+        noche: fin ? dormir(orden[0].centro) : null, nocheEn: fin ? null : e.hasta.n, bencina: fin ? bencina(orden[0].centro) : null });
+    });
+    else if (largaIda) dias.push({ n: n++, titulo: (vuelo ? "Vuelo y traslado a " : "Viaje a ") + orden[0].nombre, vuelo: vuelo ? { desde: vuelo.desde, hasta: vuelo.hasta, ida: true } : null,
       tramo: { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: orden[0].nombre, t: ida }, paradas: [], noche: dormir(orden[0].centro), bencina: bencina(orden[0].centro) });
     orden.forEach(function (b, bi) {
       var noche = dormir(b.centro);
       for (var i = 0; i < b.dias; i++) {
         var dia = { n: n++, titulo: b.nombre + " y alrededores", paradas: [], noche: noche, mismaBase: i > 0 || (bi === 0 && largaIda) };
         if (i === 0 && bi === 0 && !largaIda) {
-          dia.tramo = { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: b.nombre, t: ida, paso: vuelo ? dePaso(inicio, b.centro) : [] };
+          dia.tramo = { desde: vuelo ? nombreAerop(vuelo.hasta) : origen.n, hasta: b.nombre, t: ida };
           if (vuelo) { dia.vuelo = { desde: vuelo.desde, hasta: vuelo.hasta, ida: true }; dia.titulo = "Llegada en avión · " + dia.titulo; }
         }
         if (i === 0) dia.bencina = bencina(b.centro);
-        if (i === 0 && bi > 0) { var t = tramo(v, orden[bi - 1].centro, b.centro); totalKm += t.km; peajes += t.peajes || 0; dia.tramo = { desde: orden[bi - 1].nombre, hasta: b.nombre, t: t, paso: dePaso(orden[bi - 1].centro, b.centro) }; }
+        if (i === 0 && bi > 0) { var t = tramo(v, orden[bi - 1].centro, b.centro); totalKm += t.km; peajes += t.peajes || 0; dia.tramo = { desde: orden[bi - 1].nombre, hasta: b.nombre, t: t }; }
         var cupo = dia.tramo && dia.tramo.t.min > 150 ? 1 : (ints.familiar ? 2 : 3);
         var semilla = cercanos(b.miembros, b.centro, 60, 1, ya)[0];
         if (semilla) {
@@ -357,7 +381,11 @@
     });
     var hastaFin = vuelo ? nombreAerop(vuelo.hasta) : origen.n;
     var vueloVuelta = vuelo ? { desde: vuelo.hasta, hasta: vuelo.desde, ida: false } : null;
-    if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
+    if (etVta) etVta.forEach(function (e, i) {
+      var fin = i === etVta.length - 1;
+      dias.push({ n: n++, titulo: fin ? "Regreso a " + origen.n : "Viaje a " + e.hasta.n, tramo: { desde: e.desde.n, hasta: e.hasta.n, t: e.t }, paradas: [], nocheEn: fin ? null : e.hasta.n });
+    });
+    else if (largaVuelta) dias.push({ n: n++, titulo: vuelo ? "Traslado al aeropuerto y vuelo a " + origen.n : "Regreso a " + origen.n, tramo: { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }, paradas: [], vueloFin: vueloVuelta });
     else if (dias.length) { dias[dias.length - 1].regreso = { desde: orden[orden.length - 1].nombre, hasta: hastaFin, t: vuelta }; dias[dias.length - 1].vueloFin = vueloVuelta; }
     var conDesc = {}; dias.forEach(function (d) { (d.descuentos || []).forEach(function (c) { conDesc[c.nombre] = c; }); });
     return { dias: dias, bases: orden, totalKm: totalKm, peajes: peajes, noches: Math.max(0, dias.length - 1), descuentos: Object.keys(conDesc).map(function (k) { return conDesc[k]; }), origen: origen, ints: ints, vuelo: vuelo, avisoMedio: avisoMedio, pescaReglas: datos.some(function (d) { return (d.pesca_reglas || []).length; }) };
@@ -387,8 +415,7 @@
   }
   function lineaTramo(tr, pre) {
     return el("p", { clase: "plan-tramo" }, [CR.iconoNodo ? CR.iconoNodo("viaje", 16) : null,
-      el("span", { texto: (pre || "") + tr.desde + " → " + tr.hasta + " · " + fmtKm(tr.t.km) + " · ~" + fmtMin(tr.t.min) + (tr.t.real ? " por camino" : " (estimado)")
-        + (tr.paso && tr.paso.length ? " · pasando por " + tr.paso.join(", ") : "") })]);
+      el("span", { texto: (pre || "") + tr.desde + " → " + tr.hasta + " · " + fmtKm(tr.t.km) + " · ~" + fmtMin(tr.t.min) + (tr.t.real ? " por camino" : " (estimado)") })]);
   }
 
   function lineaVuelo(vu) {
@@ -425,6 +452,7 @@
       d.paradas.forEach(function (x) { hijos.push(filaParada(x, x.capa === "pesca" ? "Pesca" : x.capa === "trekking" ? "Sendero" : null)); });
       if (d.comida) hijos.push(filaParada({ p: d.comida, capa: "comida" }, "Para comer"));
       if (d.libre) hijos.push(el("p", { clase: "nota", texto: "Día libre: descansa o vuelve a tu lugar favorito de la zona." }));
+      if (d.nocheEn) hijos.push(el("p", { clase: "plan-noche-t", texto: "Noche en " + d.nocheEn }));
       if (d.noche && d.noche.lista.length && d.mismaBase) hijos.push(el("p", { clase: "plan-noche-t", texto: "Noche en la misma base" }));
       else if (d.noche && d.noche.lista.length) {
         var nn = d.noche, VISIBLES = 3;
