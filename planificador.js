@@ -247,13 +247,15 @@
     var vuelo = null, avisoMedio = "";
     if (opc.medio === "avion") {
       var aO = aeropuertoCerca(origen, 90);
-      var aD = AEROPUERTOS.filter(function (a) { return !aO || a.c !== aO.c; }).map(function (a) {
-        var d = Math.min.apply(null, bases.map(function (b) { return km(a, b.centro); }));
+      // 13-12: el aeropuerto se elige por tiempo real por camino (no en línea recta: Castro quedaba «cerca» de Futaleufú
+      // pero son 845 km), y solo sirve si alguna base queda a menos de 6 h de manejo.
+      var aD = AEROPUERTOS.filter(function (a) { return (!aO || a.c !== aO.c) && bases.some(function (b) { return km(a, b.centro) <= 400; }); }).map(function (a) {
+        var t = Math.min.apply(null, bases.map(function (b) { return km(a, b.centro) <= 400 ? tramo(v, a, b.centro).min : 1e9; }));
         var peso = bases.reduce(function (s, b) { return s + (km(a, b.centro) <= 250 ? b.peso : 0); }, 0);
-        return { a: a, d: d, peso: peso };
-      }).filter(function (x) { return x.d <= 250; }).sort(function (x, y) { return (y.peso - y.d / 50) - (x.peso - x.d / 50); })[0];
+        return { a: a, t: t, peso: peso };
+      }).filter(function (x) { return x.t <= 360; }).sort(function (x, y) { return (y.peso - y.t / 30) - (x.peso - x.t / 30); })[0];
       if (!aO) avisoMedio = "Desde " + origen.n + " no hay vuelos comerciales cercanos: el plan va en auto.";
-      else if (!aD) avisoMedio = "No hay un aeropuerto comercial cerca de estos lugares: el plan va en auto.";
+      else if (!aD) avisoMedio = "No hay un aeropuerto comercial a menos de 6 horas por camino de estos lugares: el plan va en auto.";
       else if (km(aO, aD.a) < 300) avisoMedio = "De " + origen.n + " a esta zona conviene ir en auto: el plan va en auto.";
       else vuelo = { desde: aO, hasta: aD.a };
     }
@@ -307,16 +309,18 @@
     var etIda = !vuelo && largaIda ? etapas(origen, { n: orden[0].nombre, lat: orden[0].centro.lat, lon: orden[0].centro.lon }, ida) : null;
     var etVta = !vuelo && largaVuelta ? etapas({ n: ultB.nombre, lat: ultB.centro.lat, lon: ultB.centro.lon }, origen, vuelta) : null;
     var diasTraslado = (largaIda ? (etIda ? etIda.length : 1) : 0) + (largaVuelta ? (etVta ? etVta.length : 1) : 0);
-    if ((etIda || etVta) && !avisoMedio && aeropuertoCerca(origen, 90))
-      avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
-    // Si en auto más de la mitad del viaje es manejar, se propone avión + auto arrendado (avisando el cambio).
-    if ((etIda || etVta) && diasTraslado > opc.dias / 2 && !opc._sinAvion) {
+    // Viaje largo en auto: se arma también la alternativa en avión. Si en auto más de la mitad del viaje es manejar, se
+    // propone directamente avión (avisando); si no, solo se sugiere. Sin aeropuerto útil, no se menciona el avión.
+    if ((etIda || etVta) && !opc._sinAvion) {
       var alt = armar(v, datos, Object.assign({}, opc, { medio: "avion", _sinAvion: true }));
       if (alt && alt.vuelo) {
-        alt.avisoMedio = "En " + opc.dias + " días en auto desde " + origen.n + " pasarías " + diasTraslado + " manejando de ida y vuelta: te proponemos ir en avión y arrendar un auto allá. Si prefieres el auto, elige más días.";
-        alt.cambioMedio = true;
-        return alt;
-      }
+        if (diasTraslado > opc.dias / 2) {
+          alt.avisoMedio = "En " + opc.dias + " días en auto desde " + origen.n + " pasarías " + diasTraslado + " manejando de ida y vuelta: te proponemos ir en avión y arrendar un auto allá. Si prefieres el auto, elige más días.";
+          alt.cambioMedio = true;
+          return alt;
+        }
+        if (!avisoMedio) avisoMedio = "En auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta). Con «Avión + auto arrendado» esos días quedan para recorrer.";
+      } else if (diasTraslado > opc.dias / 2 && !avisoMedio) avisoMedio = "Ojo: en auto desde " + origen.n + " son " + diasTraslado + " días solo de manejo (ida y vuelta) y no hay un vuelo que acorte el viaje. Considera más días.";
     }
     if (diasTraslado >= opc.dias - 1 && (etIda || etVta)) { etIda = etVta = null; diasTraslado = (largaIda ? 1 : 0) + (largaVuelta ? 1 : 0); }
     var diasActividad = Math.max(1, opc.dias - diasTraslado);
