@@ -1017,10 +1017,12 @@
       if (e === "luego" && res.nivel !== "corte-hoy") res = { nivel: "corte-hoy", txt: "Hoy corte total de " + cortes[i].inicio + " a " + cortes[i].fin, corte: cortes[i] };
     }
     if (res.nivel === "corte-hoy") return res;
-    for (var j = 0; j < difs.length; j++) {
-      if (estadoR(difs[j], a) === "ahora") return { nivel: "diferido", txt: "Tránsito con esperas ahora · hasta " + horasTxt(difs[j].espera || 0), corte: null };
-    }
-    if (cortes.some(function (r) { return estadoR(r, a) !== null; })) res = { nivel: "corte-otro", txt: "Corte total " + textoDias(cortes[0].dias) + " de " + cortes[0].inicio + " a " + cortes[0].fin, corte: cortes[0] };
+    var difAhora = difs.filter(function (r) { return estadoR(r, a) === "ahora"; })[0];
+    var conCorte = cortes.filter(function (r) { return estadoR(r, a) !== null; })[0];
+    // Un tramo con corte programado se destaca siempre (aunque a esta hora solo haya esperas): es lo que cambia el viaje.
+    if (conCorte) return { nivel: "corte-otro", corte: conCorte,
+      txt: (difAhora ? "Ahora con esperas de hasta " + horasTxt(difAhora.espera || 0) + " · " : "") + "corte total " + textoDias(conCorte.dias) + " de " + conCorte.inicio + " a " + conCorte.fin };
+    if (difAhora) return { nivel: "diferido", txt: "Tránsito con esperas ahora · hasta " + horasTxt(difAhora.espera || 0), corte: null };
     return res;
   }
   CR.estadoObraRuta7 = estadoObra;
