@@ -112,15 +112,29 @@
     v.ciudades.forEach(function (c) { var d = km(p, c); if (!m || d < m.d) m = { c: c, d: d }; });
     return m;
   }
+  function ciudadesCercanas(v, p, n) {
+    return v.ciudades.map(function (c) { return { c: c, d: km(p, c) }; }).sort(function (a, b) { return a.d - b.d; }).slice(0, n);
+  }
   function tramo(v, desde, hasta) {
-    // Por camino entre ciudades de cr_viajes (OSRM) + acercamiento estimado; si no hay ciudades, línea recta × 1,35 a 60 km/h.
-    var a = ciudadCercana(v, desde), b = ciudadCercana(v, hasta);
-    if (a && b && a.c.n !== b.c.n) {
-      var r = CR.calcularViaje(v, a.c.n, b.c.n, { rend: 12, precio: 0, ida: false });
-      if (r) { var extra = (a.d + b.d) * 1.35; return { km: r.km + extra, min: r.min + extra / 50 * 60, real: true, peajes: r.peajes, plazas: r.plazas.length }; }
-    }
-    var k = km(desde, hasta) * 1.35;
-    return { km: k, min: k / 60 * 60, real: false, peajes: 0, plazas: 0 };
+    // Por camino entre ciudades de cr_viajes (OSRM) + acercamiento estimado; se prueban las dos ciudades más cercanas de
+    // cada punta y se queda el camino más corto (12-12: antes un pueblo podía quedar «colgado» de la ciudad equivocada,
+    // p. ej. Puerto Ingeniero Ibáñez de Chile Chico, y el tramo salía 300 km más largo). Si ambas puntas comparten
+    // ciudad o están cerca, línea recta × 1,35 a 50 km/h.
+    var mejor = null, directo = km(desde, hasta);
+    ciudadesCercanas(v, desde, 2).forEach(function (a) {
+      ciudadesCercanas(v, hasta, 2).forEach(function (b) {
+        if (a.c.n === b.c.n) return;
+        var r = CR.calcularViaje(v, a.c.n, b.c.n, { rend: 12, precio: 0, ida: false });
+        if (!r) return;
+        var extra = (a.d + b.d) * 1.35, t = { km: r.km + extra, min: r.min + extra / 50 * 60, real: true, peajes: r.peajes, plazas: r.plazas.length };
+        if (!mejor || t.km < mejor.km) mejor = t;
+      });
+    });
+    var k = directo * 1.35, recta = { km: k, min: k / 50 * 60, real: false, peajes: 0, plazas: 0 };
+    if (!mejor) return recta;
+    var cerca = ciudadesCercanas(v, desde, 1)[0], cerca2 = ciudadesCercanas(v, hasta, 1)[0];
+    if ((cerca && cerca2 && cerca.c.n === cerca2.c.n) || directo < 60) return recta.km < mejor.km ? recta : mejor;
+    return mejor;
   }
   function nombreBase(p) {
     var e = CR.llegar && CR.llegar.estimacion ? CR.llegar.estimacion(p) : null;
@@ -188,6 +202,12 @@
           if (!mejor || g > mejor.g) mejor = { q: q, g: g };
         });
         if (!mejor || (elegidos.length && mejor.g < 4)) break;
+        // Si ganó una villa con una ciudad o pueblo grande a menos de 20 km, se duerme en la ciudad (más servicios).
+        if (mejor.q.t === "v") {
+          var grande = cand.filter(function (q) { return q.t !== "v" && elegidos.indexOf(q) < 0 && km(q, mejor.q) <= 20 && !elegidos.some(function (e) { return km(e, q) < 35; }); })
+            .sort(function (a, b) { return km(a, mejor.q) - km(b, mejor.q); })[0];
+          if (grande) mejor.q = grande;
+        }
         elegidos.push(mejor.q);
         cob.forEach(function (x) { if (km(x.p, mejor.q) <= R) cubierto[id(x)] = true; });
       }
