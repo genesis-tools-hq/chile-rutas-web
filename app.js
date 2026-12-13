@@ -811,6 +811,7 @@
     }
     // Una sola descarga por región aunque la pidan dos módulos a la vez (portada y mapa).
     var p = CR.datos[slug] ? Promise.resolve(CR.datos[slug]) : (cargando[slug] = cargando[slug] || carga().then(function (d) {
+      if (window.CR_IDIOMA) d = CR_IDIOMA.datos(d);
       if (!CR.datos[slug]) CR.datos[slug] = d; delete cargando[slug]; return CR.datos[slug];
     }, function (e) { delete cargando[slug]; throw e; }));
     return p.then(function (d) { crearMapa(); agregarRegionAlMapa(slug); return d; });

@@ -241,7 +241,9 @@
   }
 
   function dominio(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; } }
-  function kmHablados(d) { return d < 1 ? Math.round(d * 1000) + " metros" : (d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)) + " kilómetros"; }
+  function kmHablados(d) {
+    if (window.CR_IDIOMA && CR_IDIOMA.en) return d < 1 ? Math.round(d * 1000) + " meters" : (d < 10 ? d.toFixed(1) : Math.round(d)) + " kilometers";
+    return d < 1 ? Math.round(d * 1000) + " metros" : (d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)) + " kilómetros"; }
 
   // ---------- armado de la ficha (sin efectos: lo usa también la prueba) ----------
   function datosFicha(p) {
@@ -279,6 +281,8 @@
   function elegirVoz() {
     if (!hayVoz()) return null;
     var vs = speechSynthesis.getVoices() || [];
+    if (window.CR_IDIOMA && CR_IDIOMA.en) return vs.filter(function (v) { return /^en[-_]US/i.test(v.lang); })[0]
+      || vs.filter(function (v) { return /^en[-_](GB|AU|CA)/i.test(v.lang); })[0] || vs.filter(function (v) { return /^en/i.test(v.lang); })[0] || null;
     return vs.filter(function (v) { return /^es[-_]CL/i.test(v.lang); })[0] || vs.filter(function (v) { return /^es[-_](419|US|MX|AR)/i.test(v.lang); })[0]
       || vs.filter(function (v) { return /^es/i.test(v.lang); })[0] || null;
   }
@@ -305,6 +309,7 @@
     if (controles.nota && estado !== "parado") controles.nota.hidden = true;
   }
   function hablar(txt) {
+    if (window.CR_IDIOMA && CR_IDIOMA.en) txt = (txt.match(/[^.!?]+[.!?]*/g) || [txt]).map(function (s) { return CR_IDIOMA.tr(s.trim()); }).join(" ");
     sesionAudio(true);
     var ocupado = speechSynthesis.speaking || speechSynthesis.pending, empezo = false, mios = controles;
     if (ocupado) speechSynthesis.cancel();
@@ -313,7 +318,7 @@
     var fin = function () { clearTimeout(vigia); sesionAudio(false); if (controles === mios) pintarControles("parado"); };
     var us = partes.map(function (t, i) {
       var u = new SpeechSynthesisUtterance(t);
-      u.lang = v ? v.lang : "es-ES"; if (v) u.voice = v; u.rate = 1;
+      u.lang = v ? v.lang : (window.CR_IDIOMA && CR_IDIOMA.en ? "en-US" : "es-ES"); if (v) u.voice = v; u.rate = 1;
       u.onstart = function () { empezo = true; };
       u.onerror = function (e) { if (!e || (e.error !== "interrupted" && e.error !== "canceled")) fin(); };
       if (i === partes.length - 1) u.onend = fin;
@@ -408,14 +413,54 @@
   // ---------- ficha de camping, pesca, bencinera y servicios (datos de OpenStreetMap) ----------
   var CLASES = { basic: "Básico", standard: "Estándar", serviced: "Con servicios", deluxe: "Premium", backcountry: "Agreste", non_designated: "No oficial" };
   var DIAS = { Mo: "lun", Tu: "mar", We: "mié", Th: "jue", Fr: "vie", Sa: "sáb", Su: "dom", PH: "festivos" };
+  var DAYS = { Mo: "Mon", Tu: "Tue", We: "Wed", Th: "Thu", Fr: "Fri", Sa: "Sat", Su: "Sun", PH: "holidays" };
   function horarioES(h) {
     if (!h) return null;
+    if (window.CR_IDIOMA && CR_IDIOMA.en) return /^24\/7$/.test(h.trim()) ? "Every day, 24 hours"
+      : h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, function (m) { return DAYS[m]; }).replace(/\boff\b/g, "closed").replace(/;\s*/g, " · ");
     if (/^24\/7$/.test(h.trim())) return "Todos los días, las 24 horas";
     return h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, function (m) { return DIAS[m]; })
       .replace(/\boff\b/g, "cerrado").replace(/;\s*/g, " · ").replace(/\bJan\b/, "ene").replace(/\bFeb\b/, "feb").replace(/\bDec\b/, "dic")
       .replace(/\bNov\b/, "nov").replace(/\bMar\b/, "mar");
   }
   function listaY(a) { return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " y " + a[a.length - 1]; }
+  function resumenEN(o) {
+    var T = CR_IDIOMA.t, p = o.p, det = o.det, clave = o.clave, r = [];
+    function y(a) { return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+    function low(x) { return String(T(x)).toLowerCase(); }
+    var tipo = T(o.nombreTipo), lugar = o.lugar ? T(o.lugar) : "";
+    var queEs = clave === "camping" ? (det.agreste === "yes" || det.clase === "backcountry" ? "Rustic campsite" : det.clase === "non_designated" ? "Unofficial camping spot" : "Campsite")
+      : clave === "bencineras" ? "Gas station" + (det.marca && !/sin dato/i.test(det.marca) ? " " + det.marca : "")
+      : clave === "alojamiento" ? (det.estrellas ? det.estrellas + "-star " + tipo.toLowerCase() : tipo)
+      : clave === "comida" ? "Restaurant" + (det.cocina ? " serving " + y(det.cocina.map(low)) : "")
+      : p.tipo === "slipway" ? "Boat ramp" : p.tipo === "aguas" ? "Lake or river with authorized recreational fishing"
+      : p.tipo === "fishing" ? "Fishing spot" : det.agua ? tipo + " for fishing"
+      : clave === "trekking" ? (p.tipo === "inicio_sendero" ? "Trailhead" : "Hiking trail") + (det.largo_km ? ", " + det.largo_km + " km" : "") + (det.dificultad ? ", difficulty: " + low(det.dificultad) : "")
+      : tipo;
+    r.push(queEs + (lugar ? ((p.lugar || {}).cerca_de ? ", " : " in ") + lugar : "") + ".");
+    if (det.habitaciones || det.camas) r.push("It has " + y([det.habitaciones ? det.habitaciones + " rooms" : null, det.camas ? det.camas + " beds" : null].filter(Boolean)) + ", according to the source.");
+    if (det.temporada) r.push(T(det.temporada));
+    if (clave === "trekking" && det.descripcion) r.push(T(det.descripcion));
+    if (clave === "trekking" && (det.desde || det.hasta)) r.push("Route" + (det.desde ? " from " + det.desde : "") + (det.hasta ? " to " + det.hasta : "") + ".");
+    if (det.agua) r.push("Fishing is allowed only in season, outside closed periods and where access is permitted: check the rules below.");
+    var FRASE = { "Acceso silla de ruedas": "wheelchair access", "Fogatas": "a campfire area", "Mesas": "picnic tables", "Quinchos / parrillas": "barbecue areas",
+      "Para llevar": "takeaway", "Terraza": "a terrace", "Opción vegetariana": "a vegetarian option", "Opción vegana": "a vegan option" };
+    var aloja = clave === "camping" ? o.serv.filter(function (x) { return /^(Carpas|Casas rodantes|Cabañas)$/.test(x); }) : [];
+    var tiene = o.serv.filter(function (x) { return aloja.indexOf(x) < 0; }).map(function (x) { return FRASE[x] || low(x); });
+    if (tiene.length) r.push("It has " + y(tiene) + ".");
+    if (aloja.length) r.push("It takes " + y(aloja.map(low)) + ".");
+    if (det.combustibles) r.push("Fuels listed: " + y(det.combustibles.map(T)) + ".");
+    if (o.atractivo) r.push("It's " + kmHablados(o.atractivo.d) + " from " + o.atractivo.q.nombre + ".");
+    if (det.precio) r.push(det.precio === "Gratis" ? "Listed as free." : /^De pago/.test(det.precio) ? "There's a fee; the amount isn't listed." : "Listed price: " + T(det.precio) + ".");
+    if (det.no_permite) r.push("Not allowed or not available: " + y(det.no_permite.map(low)) + ".");
+    if (det.acceso_osm === "private" && !o.serv.length && !det.precio && !det.telefono) r.push("Listed as private access: ask for permission before entering.");
+    if (!o.completo) r.push(clave === "alojamiento" ? "We don't have its prices or services yet: check availability before you go."
+      : clave === "comida" ? "We don't have its hours or menu yet: make sure it's open before you go."
+      : o.esPesca ? "Check access and the season before fishing."
+      : clave === "trekking" ? "We don't have its length or difficulty yet: check the trail conditions before you set out."
+      : "We don't have its confirmed services or prices yet: check before you go.");
+    return r;
+  }
   function lugarTexto(p) {
     var l = p.lugar || {}, partes = [];
     if (l.cerca_de) return "a " + CR.util.fmtKm(l.km) + " de " + l.cerca_de;
@@ -471,10 +516,38 @@
     var msg = "Hola, los encontré en la app Chile Rutas (@chilerutas.cl). Quería consultar por " + (p.nombre && !/^sin dato/i.test(p.nombre) ? p.nombre : "su servicio") + ": disponibilidad y precios. Gracias.";
     return "https://wa.me/" + n + "?text=" + encodeURIComponent(msg);
   }
+  // 12-12: toda ficha comercial debe tener una vía de contacto. Si OSM no trae ninguna, se abre la ficha del
+  // negocio en Google Maps (nombre + localidad), donde casi siempre figura su teléfono. No se inventa ningún dato.
+  var CAPAS_CONTACTO = { alojamiento: 1, comida: 1, camping: 1, servicios: 1, bencineras: 1 };
+  function correoValido(c) { return /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(c || ""); }
+  function redSocial(v, dominio) {
+    v = String(v || "").trim();
+    if (!v) return null;
+    if (/^https?:\/\//i.test(v)) { v = "https://" + v.replace(/^https?:\/\//i, ""); return v.toLowerCase().indexOf(dominio) >= 0 ? v : null; }
+    v = v.replace(new RegExp("^(www\\.)?" + dominio.replace(".", "\\.") + "/", "i"), "").replace(/^@/, "").replace(/\/+$/, "");
+    return /^[A-Za-z0-9._-]{2,60}$/.test(v) ? "https://www." + dominio + "/" + v : null;
+  }
+  function tieneContacto(det) {
+    return !!(det && (det.telefono || det.whatsapp || CR.util.https(det.web) || correoValido(det.correo) || redSocial(det.instagram, "instagram.com") || redSocial(det.facebook, "facebook.com")));
+  }
+  function buscarContacto(p, det) {
+    var capa = p._capa || p.capa || "";
+    if (tieneContacto(det)) return null;
+    if (capa && !CAPAS_CONTACTO[capa] && !/camp|hotel|hostel|guest|motel|chalet|apartment|restaurant|cafe|fast_food|bar|pub|fuel/.test(p.tipo || "")) return null;
+    var nombre = p.nombre && !/^sin dato/i.test(p.nombre) ? p.nombre : "";
+    if (!nombre) return null;
+    var reg = CR.region && CR.region(p._region || p.region_slug);
+    var q = [nombre, lugarTexto(p) || (det && det.localidad) || "", reg && reg.nombre, "Chile"].filter(Boolean).join(", ");
+    return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+  }
+  CR.contacto = { correoValido: correoValido, redSocial: redSocial, tiene: tieneContacto, buscar: buscarContacto };
   function botonesDirectos(p, det) {
     var el = CR.util.el, b = [], wa = enlaceWhatsApp(p, det || {});
     if (wa) b.push(el("a", { clase: "boton whatsapp", href: wa, target: "_blank", rel: "noopener", texto: "WhatsApp" }));
     if (det && det.telefono) b.push(el("a", { clase: "boton llamar", href: "tel:" + det.telefono.split(/[;,/]/)[0].replace(/[^\d+]/g, ""), texto: "📞 Llamar" }));
+    if (det && correoValido(det.correo)) b.push(el("a", { clase: "boton llamar", href: "mailto:" + det.correo + "?subject=" + encodeURIComponent("Consulta desde Chile Rutas"), texto: "✉️ Correo" }));
+    var busca = buscarContacto(p, det || {});
+    if (busca) b.push(el("a", { clase: "boton llamar", href: busca, target: "_blank", rel: "noopener", texto: "🔎 Buscar teléfono" }));
     b.push(el("a", { clase: "boton primario", href: "https://www.google.com/maps/dir/?api=1&destination=" + CR.destinoLlegar(p), target: "_blank", rel: "noopener", texto: "🧭 Cómo llegar" }));
     b.push(el("a", { clase: "boton secundario", href: CR.util.enlaceSatelite(p), target: "_blank", rel: "noopener", texto: "🛰️ Satélite" }));
     return el("div", { clase: "cta" + (wa ? " con-wa" : "") }, b);
@@ -524,12 +597,14 @@
     if (det.no_permite) r.push("No permite o no tiene: " + listaY(det.no_permite.map(function (s) { return s.toLowerCase(); })) + ".");
     // En OSM muchos campings comerciales figuran como «private» (terreno privado que recibe clientes): solo se advierte si no lo es.
     if (det.acceso_osm === "private" && !serv.length && !det.precio && !det.telefono) r.push("Figura como acceso privado: pide autorización antes de entrar.");
-    var completo = serv.length || det.precio || det.telefono || det.whatsapp || det.web || det.horario || det.cocina || det.estrellas || det.temporada || det.agua || det.largo_km || det.dificultad || det.descripcion;
+    var completo = serv.length || det.precio || det.telefono || det.whatsapp || det.web || det.correo || det.horario || det.cocina || det.estrellas || det.temporada || det.agua || det.largo_km || det.dificultad || det.descripcion;
     if (!completo) r.push(clave === "alojamiento" ? "Todavía no tenemos sus precios ni servicios: consulta disponibilidad antes de ir."
       : clave === "comida" ? "Todavía no tenemos su horario ni su carta: confirma que esté abierto antes de ir."
       : esPesca ? "Confirma el acceso y la temporada antes de pescar."
       : clave === "trekking" ? "Todavía no tenemos su largo ni su dificultad: revisa el estado del sendero antes de salir."
       : "Todavía no tenemos sus servicios ni precios confirmados: consulta antes de ir.");
+    // Inglés (T-0400): el mismo resumen, escrito en inglés a partir de los mismos datos (no se traduce pedazo a pedazo).
+    if (window.CR_IDIOMA && CR_IDIOMA.en) r = resumenEN({ p: p, det: det, clave: clave, nombreTipo: nombreTipo, lugar: lugar, serv: serv, atractivo: atractivo, completo: completo, esPesca: esPesca });
 
     var filas = [];
     if (det.cocina) filas.push(["🍴 Cocina", det.cocina.join(", ")]);
@@ -650,7 +725,9 @@
 
     var contacto = [];
     if (CR.util.https(det.web)) contacto.push(el("a", { clase: "boton secundario", href: det.web, target: "_blank", rel: "noopener", texto: "🌐 Sitio web" }));
-    ["instagram", "facebook"].forEach(function (k) { if (CR.util.https(det[k])) contacto.push(el("a", { clase: "boton secundario", href: det[k], target: "_blank", rel: "noopener", texto: k === "instagram" ? "Instagram" : "Facebook" })); });
+    ["instagram", "facebook"].forEach(function (k) { var u = redSocial(det[k], k + ".com"); if (u) contacto.push(el("a", { clase: "boton secundario", href: u, target: "_blank", rel: "noopener", texto: k === "instagram" ? "Instagram" : "Facebook" })); });
+    if (correoValido(det.correo)) contacto.push(el("a", { clase: "boton secundario", href: "mailto:" + det.correo, texto: "✉️ " + det.correo }));
+    if (det.telefono) contacto.push(el("a", { clase: "boton secundario", href: "tel:" + det.telefono.split(/[;,/]/)[0].replace(/[^\d+]/g, ""), texto: "📞 " + det.telefono.split(/[;,/]/)[0].trim() }));
     if (/^https:\/\/es\.wikipedia\.org\//.test(det.wikipedia || "")) contacto.push(el("a", { clase: "boton secundario", href: det.wikipedia, target: "_blank", rel: "noopener", texto: "📖 Leer en Wikipedia" }));
     if (contacto.length) { nodos.push(el("h3", { texto: det.agua ? "Más información" : "Contacto" })); nodos.push(el("div", { clase: "acciones" }, contacto)); }
 
@@ -665,7 +742,7 @@
 
     // La comunidad de @chilerutas.cl ayuda a completar las fichas (fotos propias, precios, servicios).
     nodos.push(el("div", { clase: "aporte" }, [
-      el("p", { texto: "¿Conoces este lugar? Mándanos fotos tuyas, precios o servicios y completamos la ficha." }),
+      el("p", { texto: capa && CAPAS_CONTACTO[capa.clave] && !tieneContacto(det) ? "¿Es tu negocio? Mándanos tu teléfono o WhatsApp y lo publicamos en esta ficha, sin costo." : "¿Conoces este lugar? Mándanos fotos tuyas, precios o servicios y completamos la ficha." }),
       el("a", { clase: "boton secundario", href: "https://ig.me/m/chilerutas.cl", target: "_blank", rel: "noopener", texto: "Enviar datos por Instagram" })
     ]));
     var fuente = CR.util.https(p.fuente);

@@ -478,7 +478,7 @@
       el("p", { clase: "plan-desc-resumen", texto: plan.descuentos.length
         ? plan.descuentos.length + (plan.descuentos.length === 1 ? " comercio" : " comercios") + " con descuento para socios en tu recorrido."
         : "Comercios con descuento en tu recorrido: aún ninguno. Aparecerán aquí a medida que se sumen a la red." }),
-      faltan.length ? el("p", { clase: "plan-pase" }, [el("span", { texto: "Con el Pase, este plan también recorre " + faltan.map(function (s) { return (CR.region(s) || {}).nombre || s; }).join(" y ") + ". " }),
+      faltan.length ? el("p", { clase: "plan-pase" }, [el("span", { texto: "Con el Pase, este plan también recorre " + faltan.map(function (s) { return (CR.region(s) || {}).nombre || s; }).join(window.CR_IDIOMA && CR_IDIOMA.en ? " and " : " y ") + ". " }),
         el("button", { clase: "enlace", type: "button", texto: "Ver el Pase", onclick: function () { CR.avisoPase(); } })]) : null
     ]));
     plan.dias.forEach(function (d) {

@@ -675,3 +675,18 @@ body.en-app .barra { box-shadow: 0 1px 0 rgba(201, 164, 92, .38); }
   position: absolute; width: 257px; height: 257px; max-width: none; flex: none; object-fit: fill; scroll-snap-align: none; border-radius: 0; }
 .foto-ficha.satelital .sat-pin { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
   background: var(--oro, #C9A45C); border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.45); }
+
+/* Botón de idioma EN/ES (T-0400): compacto como el de búsqueda, para que el nombre de la región no se corte. */
+.chip-idioma { margin-left: auto; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .07); color: inherit; font: inherit; font-weight: 700;
+  font-size: .7rem; letter-spacing: .04em; cursor: pointer; }
+.chip-idioma:focus-visible { outline: 3px solid var(--oro); outline-offset: 2px; }
+#btn-buscar:not([hidden]) + .chip-idioma { margin-left: 0; }
+.barra:has(.chip-idioma) { gap: 6px; }
+.barra:has(.chip-idioma) .chip-region { padding-left: 10px; padding-right: 10px; }
+.barra:has(.chip-idioma) .marca { flex-shrink: 0; }
+@media (max-width: 400px) {
+  .barra:has(.chip-idioma) .marca { gap: 6px; }
+  .barra:has(.chip-idioma) .logo { width: 40px; height: 38px; }
+  .barra:has(.chip-idioma) .marca-texto { font-size: 1.12rem; }
+}
