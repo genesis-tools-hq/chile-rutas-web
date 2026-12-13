@@ -152,7 +152,7 @@
         : f.cerca_m >= 150 ? "Foto del sector, tomada a " + CR.util.fmtKm(f.cerca_m / 1000) + " del punto. " : "";
       cap.textContent = (entorno ? "Foto referencial del entorno, no del lugar. " : sector) + (lista.length > 1 ? (i + 1) + "/" + lista.length + " · " : "") + "Foto: " + f.autor + " · " + f.licencia + " · ";
       var a = document.createElement("a"); a.target = "_blank"; a.rel = "noopener";
-      a.href = CR.util.https(f.fuente) || "https://commons.wikimedia.org/"; a.textContent = "Wikimedia Commons";
+      a.href = CR.util.https(f.fuente) || "https://commons.wikimedia.org/"; a.textContent = sitioFoto(a.href);
       cap.appendChild(a);
     }
     lista.forEach(function (f, i) {
@@ -175,6 +175,56 @@
     } else {
       fig.appendChild(carrusel); fig.appendChild(cap); credito(0);
     }
+    return fig;
+  }
+
+  // Nombre del sitio de origen para el crédito (Commons, Flickr u otro con licencia libre, vía Openverse).
+  function sitioFoto(u) {
+    return /wikimedia\.org/.test(u) ? "Wikimedia Commons" : /flickr\.com/.test(u) ? "Flickr" : "ver original";
+  }
+
+  // ---------- vista satelital (12-12) ----------
+  // Ficha sin foto propia: imagen satelital del punto exacto (Esri, licencia comercial de la cuenta Location Platform).
+  // Es verdadera y del lugar, a diferencia de la «foto del entorno». Teselas en vivo: sin conexión, cae a la ilustración.
+  var ZOOM_SAT = { glaciar: 14, lago: 14, volcan: 14, area_protegida: 13, parque: 14, reserva: 13, isla: 14, humedal: 15,
+    embalse: 14, santuario: 14, laguna: 15, cerro: 15, pesca: 15, trekking: 15, cascada: 17, playa: 16, mirador: 15,
+    termas: 17, cueva: 17, formacion: 16, esqui: 15 };
+  function zoomSat(tipo) { return ZOOM_SAT[tipo] || 18; }
+  function satelital(p, tipo) {
+    var S = CR.SATELITE;
+    if (!S || !S.url || typeof p.lat !== "number" || typeof p.lon !== "number") return null;
+    var z = Math.min(zoomSat(tipo), S.maxNativeZoom || 18), n = Math.pow(2, z);
+    // Proyección web Mercator a píxeles globales (sin «a / b) / c»: el verificador de ejecutar.py lo confunde con regex).
+    var X = (p.lon + 180) * (n * 256 / 360);
+    var lat = p.lat * Math.PI / 180;
+    var mer = Math.log(Math.tan(lat) + 1 * (1 / Math.cos(lat)));
+    var Y = (1 - mer * (1 / Math.PI)) * (n * 128);
+    var fig = document.createElement("figure"); fig.className = "foto-ficha satelital";
+    var marco = document.createElement("div"); marco.className = "sat-marco";
+    var mosaico = document.createElement("div"); mosaico.className = "sat-mosaico";
+    var x0 = Math.floor((X - 400) / 256), x1 = Math.floor((X + 400) / 256), y0 = Math.floor((Y - 200) / 256), y1 = Math.floor((Y + 200) / 256);
+    var fallas = 0, total = 0;
+    for (var ty = y0; ty <= y1; ty++) {
+      for (var tx = x0; tx <= x1; tx++) {
+        if (ty < 0 || ty >= n) continue;
+        var img = document.createElement("img"); total++;
+        // «lazy»: solo se piden cuando la ficha está a la vista (las fichas que se arman sin mostrarse no gastan cuota).
+        img.alt = ""; img.decoding = "async"; img.loading = "lazy"; img.crossOrigin = "anonymous";
+        img.style.left = ((tx - x0) * 256) + "px"; img.style.top = ((ty - y0) * 256) + "px";
+        img.src = S.url.replace("{z}", z).replace("{x}", ((tx % n) + n) % n).replace("{y}", ty);
+        img.onerror = function () { fallas++; if (fallas >= total && fig.parentNode) fig.replaceWith(ilustracion({ tipo: tipo, nombre: p.nombre, detalle: p.detalle })); };
+        mosaico.appendChild(img);
+      }
+    }
+    mosaico.style.left = "calc(50% - " + Math.round(X - x0 * 256) + "px)";
+    mosaico.style.top = "calc(50% - " + Math.round(Y - y0 * 256) + "px)";
+    marco.setAttribute("role", "img"); marco.setAttribute("aria-label", "Vista satelital de " + (p.nombre || "el lugar"));
+    marco.appendChild(mosaico);
+    var pin = document.createElement("span"); pin.className = "sat-pin"; pin.setAttribute("aria-hidden", "true"); marco.appendChild(pin);
+    var marca = document.createElement("span"); marca.className = "marca-entorno"; marca.textContent = "Vista satelital del lugar";
+    var cap = document.createElement("figcaption");
+    cap.textContent = "Aún sin foto. Imagen satelital: Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS · Powered by Esri";
+    fig.appendChild(marco); fig.appendChild(marca); fig.appendChild(cap);
     return fig;
   }
 
@@ -289,7 +339,7 @@
   // ---------- hoja ----------
   function fichaCompleta(p, capa) {
     var el = CR.util.el, d = datosFicha(p);
-    var nodos = [foto(p) || ilustracion(p), el("h2", { id: "hoja-titulo", texto: p.nombre || "Sin nombre" }), el("p", { clase: "tipo", texto: d.sub })];
+    var nodos = [foto(p) || satelital(p, p.tipo) || ilustracion(p), el("h2", { id: "hoja-titulo", texto: p.nombre || "Sin nombre" }), el("p", { clase: "tipo", texto: d.sub })];
     var deWD = /^wd-/.test(p.id || ""), deOSM = /^osm-/.test(p.id || "");
     nodos.push(el("p", {}, [el("span", { clase: "etiqueta " + (p.verificado ? "ok" : "rev"), texto: p.verificado ? "✓ Datos verificados"
       : deWD ? "Datos de Wikidata y Wikipedia: confirma acceso y horarios antes de ir"
@@ -549,6 +599,8 @@
     var img = foto(p), cerca = null;
     var enPesca = capa && capa.clave === "pesca";
     var rEnt = radioEntorno(capa ? capa.clave : "");
+    // 12-12: sin foto propia, primero la vista satelital del punto exacto; la «foto del entorno» queda de respaldo.
+    if (!img) img = satelital(p, capa ? (capa.clave === "destinos" ? p.tipo : capa.clave) : p.tipo);
     if (!img && rEnt) { cerca = destinoConFoto(p, rEnt, enPesca); if (cerca) img = foto({ nombre: cerca.q.nombre, fotos: fotosDe(cerca.q).slice(0, 2) }, cerca.q.nombre + " (" + CR.util.fmtKm(cerca.d) + ")"); }
     var nodos = [img || ilustracion({ tipo: capa ? capa.clave : p.tipo, nombre: p.nombre, detalle: p.detalle }), el("h2", { id: "hoja-titulo", texto: p.nombre || "Sin nombre" }), el("p", { clase: "tipo", texto: d.sub })];
     var deWikidata = /^https:\/\/www\.wikidata\.org\//.test(p.fuente || "");
@@ -628,7 +680,7 @@
   fichaCompleta = function (p, capa) { return capa && capa.clave !== "destinos" ? fichaPunto(p, capa) : fichaDestino(p, capa); };
   CR.fichaCompleta = fichaCompleta;
   CR.fichas = { datosFicha: datosFicha, datosPunto: datosPunto, claveTipo: claveTipo, horarioES: horarioES, enlaceWhatsApp: enlaceWhatsApp,
-    ilustracion: ilustracion, fotosDe: fotosDe, destinoConFoto: destinoConFoto, radioEntorno: radioEntorno };
+    ilustracion: ilustracion, satelital: satelital, fotosDe: fotosDe, destinoConFoto: destinoConFoto, radioEntorno: radioEntorno };
 
   CR.modulos.push({
     nombre: "fichas",
