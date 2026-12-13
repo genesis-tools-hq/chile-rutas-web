@@ -432,7 +432,7 @@
     var queEs = clave === "camping" ? (det.agreste === "yes" || det.clase === "backcountry" ? "Rustic campsite" : det.clase === "non_designated" ? "Unofficial camping spot" : "Campsite")
       : clave === "bencineras" ? "Gas station" + (det.marca && !/sin dato/i.test(det.marca) ? " " + det.marca : "")
       : clave === "alojamiento" ? (det.estrellas ? det.estrellas + "-star " + tipo.toLowerCase() : tipo)
-      : clave === "comida" ? "Restaurant" + (det.cocina ? " serving " + y(det.cocina.map(low)) : "")
+      : clave === "comida" ? (p.tipo === "restaurant" || !o.nombreTipo ? "Restaurant" : tipo) + (det.cocina ? " serving " + y(det.cocina.map(low)) : "")
       : p.tipo === "slipway" ? "Boat ramp" : p.tipo === "aguas" ? "Lake or river with authorized recreational fishing"
       : p.tipo === "fishing" ? "Fishing spot" : det.agua ? tipo + " for fishing"
       : clave === "trekking" ? (p.tipo === "inicio_sendero" ? "Trailhead" : "Hiking trail") + (det.largo_km ? ", " + det.largo_km + " km" : "") + (det.dificultad ? ", difficulty: " + low(det.dificultad) : "")
@@ -574,7 +574,7 @@
     var queEs = clave === "camping" ? (det.agreste === "yes" || det.clase === "backcountry" ? "Camping agreste" : det.clase === "non_designated" ? "Lugar no oficial para acampar" : "Camping")
       : clave === "bencineras" ? "Bencinera" + (det.marca && !/sin dato/i.test(det.marca) ? " " + det.marca : "")
       : clave === "alojamiento" ? nombreTipo + (det.estrellas ? " de " + det.estrellas + " estrellas" : "")
-      : clave === "comida" ? "Restorán" + (det.cocina ? " de cocina " + listaY(det.cocina) : "")
+      : clave === "comida" ? (p.tipo === "restaurant" || !nombreTipo ? "Restorán" + (det.cocina ? " de cocina " + listaY(det.cocina) : "") : nombreTipo + (det.cocina ? " con " + listaY(det.cocina) : ""))
       : p.tipo === "slipway" ? "Rampa para bajar botes al agua" : p.tipo === "aguas" ? "Lago o río con pesca recreativa autorizada"
       : p.tipo === "fishing" ? "Lugar de pesca" : det.agua ? nombreTipo + " para pescar"
       : clave === "trekking" ? (p.tipo === "inicio_sendero" ? "Inicio de sendero" : "Sendero de trekking") + (det.largo_km ? " de " + String(det.largo_km).replace(".", ",") + " km" : "") + (det.dificultad ? ", dificultad " + det.dificultad.toLowerCase() : "")
@@ -636,7 +636,7 @@
     if (dormir) hablado.push("Para dormir cerca: " + (dormir.q.nombre || "un alojamiento") + ", a " + kmHablados(dormir.d) + ".");
     if (comer) hablado.push("Para comer cerca: " + (comer.q.nombre || "un restorán") + ", a " + kmHablados(comer.d) + ".");
     if (bencina) hablado.push("Bencinera más cercana a " + kmHablados(bencina.d) + " en línea recta.");
-    hablado.push("Son datos colaborativos de OpenStreetMap: confírmalos antes de ir.");
+    hablado.push(/openstreetmap\.org/.test(p.fuente || "") ? "Son datos colaborativos de OpenStreetMap: confírmalos antes de ir." : "Confirma los datos antes de ir.");
     return { sub: sub, resumen: r.join(" "), filas: filas, servicios: det.servicios || [], det: det, completo: !!completo, hablado: hablado.join(" "), esPesca: esPesca };
   }
 
@@ -679,7 +679,9 @@
     if (!img && rEnt) { cerca = destinoConFoto(p, rEnt, enPesca); if (cerca) img = foto({ nombre: cerca.q.nombre, fotos: fotosDe(cerca.q).slice(0, 2) }, cerca.q.nombre + " (" + CR.util.fmtKm(cerca.d) + ")"); }
     var nodos = [img || ilustracion({ tipo: capa ? capa.clave : p.tipo, nombre: p.nombre, detalle: p.detalle }), el("h2", { id: "hoja-titulo", texto: p.nombre || "Sin nombre" }), el("p", { clase: "tipo", texto: d.sub })];
     var deWikidata = /^https:\/\/www\.wikidata\.org\//.test(p.fuente || "");
-    nodos.push(el("p", {}, [el("span", { clase: "etiqueta rev", texto: deWikidata ? "Lago o río: confirma acceso y temporada" : d.completo ? "Datos de OpenStreetMap: confírmalos antes de ir" : "Ficha incompleta: consulta antes de ir" })]));
+    // 13-12: lugares agregados a mano (datos/app/lugares_manuales.json) no vienen de OSM: se nombra su fuente real.
+    var fuenteManual = /^https?:\/\//.test(p.fuente || "") && !/openstreetmap\.org|wikidata\.org/.test(p.fuente) ? String(p.fuente).replace(/^https?:\/\/(www\.)?/, "").split("/")[0] : "";
+    nodos.push(el("p", {}, [el("span", { clase: "etiqueta rev", texto: deWikidata ? "Lago o río: confirma acceso y temporada" : fuenteManual ? "Datos de " + fuenteManual + ": confírmalos antes de ir" : d.completo ? "Datos de OpenStreetMap: confírmalos antes de ir" : "Ficha incompleta: consulta antes de ir" })]));
 
     controles = null;
     if (hayVoz()) {
@@ -748,6 +750,7 @@
     var fuente = CR.util.https(p.fuente);
     nodos.push(el("p", { clase: "nota" }, deWikidata
       ? ["Distancias en línea recta. Ubicación: Wikidata (CC0) · ", el("a", { href: fuente, target: "_blank", rel: "noopener", texto: "ver en Wikidata" })]
+      : fuenteManual ? ["Distancias en línea recta. Ubicación y horario: ", el("a", { href: fuente, target: "_blank", rel: "noopener", texto: fuenteManual })]
       : ["Distancias en línea recta. Datos © colaboradores de OpenStreetMap (ODbL)" + (fuente ? " · " : "."),
         fuente ? el("a", { href: fuente, target: "_blank", rel: "noopener", texto: "ver o corregir en OpenStreetMap" }) : null]));
     CR.abrirHoja(nodos);
